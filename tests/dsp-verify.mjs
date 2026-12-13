@@ -49,7 +49,7 @@ function loadWorkletClass(relPath) {
 
 console.log('1. Checking SW PRECACHE_URLS & manifest assets...');
 const swCode = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-assert.ok(swCode.includes("evo-amp-pwa-v3"), 'SW cache version must be bumped to v3');
+assert.ok(swCode.includes("evo-amp-pwa-v4"), 'SW cache version must be bumped to v4');
 const precacheMatch = swCode.match(/PRECACHE_URLS\s*=\s*\[([\s\S]*?)\]/);
 assert.ok(precacheMatch, 'PRECACHE_URLS array must exist in sw.js');
 const urls = [...precacheMatch[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);

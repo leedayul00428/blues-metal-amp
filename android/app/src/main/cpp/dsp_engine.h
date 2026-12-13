@@ -233,13 +233,13 @@ struct ZeroLatencyFirCab {
         const int padded = std::min(kMaxIrTaps, ((n + 15) / 16) * 16);
         std::memset(irBuf[nextSlot], 0, sizeof(irBuf[nextSlot]));
 
-        // Compute L2 energy for unified cabinet loudness
+        // Compute L2 energy for unified cabinet loudness (~0 dB passband, healthy headroom)
         double sumSq = 0.0;
         for (int i = 0; i < n; ++i) {
             sumSq += static_cast<double>(samples[i]) * static_cast<double>(samples[i]);
         }
         const float energy = static_cast<float>(std::sqrt(sumSq));
-        float scale = energy > 1e-6f ? (2.05f / energy) : 1.0f;
+        float scale = energy > 1e-6f ? (0.36f / energy) : 1.0f;
         float peak = 0.0f;
         for (int i = 0; i < n; ++i) {
             peak = std::max(peak, std::fabs(samples[i] * scale));
@@ -766,7 +766,7 @@ public:
             y = postDcBlock.process(y);
 
             const float mNorm = smMaster * 0.1f;
-            const float mGain = (mNorm <= 0.001f) ? 0.0f : std::pow(mNorm, 1.55f) * 1.85f;
+            const float mGain = (mNorm <= 0.001f) ? 0.0f : std::pow(mNorm, 1.55f) * 0.95f;
             y *= mGain;
             y = std::max(-2.5f, std::min(2.5f, y));
 
@@ -774,7 +774,7 @@ public:
             y = cabHiCut.process(cabLoCut.process(y));
             if (cEn) {
                 if (fastCabCode > 0) {
-                    y = fcLpf2.process(fcLpf1.process(fcBite.process(fcMidDip.process(fcRes.process(fcHpf.process(y)))))) * 0.72f;
+                    y = fcLpf2.process(fcLpf1.process(fcBite.process(fcMidDip.process(fcRes.process(fcHpf.process(y)))))) * 0.36f;
                 } else {
                     y = firCab.process(y);
                 }

@@ -2,8 +2,8 @@
 
 갤럭시 탭(Android Chrome) + **Audient EVO 4 (USB-C)** 환경에 맞춰 제작된 개인용 블루스·메탈 일렉기타 앰프 시뮬레이터 오프라인 PWA입니다.
 
-**Native Android APK 다운로드 (초저지연 C++ AAudio · 갤럭시 탭 S12 추천):**  
-https://leedayul00428.github.io/blues-metal-amp/downloads/EVO-AMP-Native-v1.0.0-arm64.apk
+**Native Android APK 다운로드 (초저지연 C++ AAudio · 갤럭시 탭 S12 추천 · v1.0.1):**  
+https://leedayul00428.github.io/blues-metal-amp/downloads/EVO-AMP-Native-v1.0.1-arm64.apk
 
 **Web PWA (GitHub Pages):** https://leedayul00428.github.io/blues-metal-amp/
 

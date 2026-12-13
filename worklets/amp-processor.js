@@ -525,12 +525,12 @@ class AmpProcessor extends AudioWorkletProcessor {
       y = this.eqResonance.process(y);
       y = this.postDcBlock.process(y);
 
-      // Master Volume
+      // Master Volume (calibrated for -12 to -6 dBFS green/yellow studio headroom at Master 6.5)
       const masterNorm = this.smMaster * 0.1;
-      const masterGain = masterNorm <= 0.001 ? 0.0 : Math.pow(masterNorm, 1.55) * 1.85;
+      const masterGain = masterNorm <= 0.001 ? 0.0 : Math.pow(masterNorm, 1.55) * 0.95;
       y *= masterGain;
 
-      // Optional 0.0 ms Analog IIR Cabinet Emulation (bypasses ConvolverNode completely)
+      // Optional 0.0 ms Analog IIR Cabinet Emulation (level-matched to calibrated IRs)
       if (fastCab > 0) {
         y = this.fcHpf.process(y);
         y = this.fcRes.process(y);
@@ -538,7 +538,7 @@ class AmpProcessor extends AudioWorkletProcessor {
         y = this.fcBite.process(y);
         y = this.fcLpf1.process(y);
         y = this.fcLpf2.process(y);
-        y *= 0.72; // Level-match with RMS-normalized WAV IRs
+        y *= 0.36;
       }
 
       if (y > 2.5) y = 2.5;

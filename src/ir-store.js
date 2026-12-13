@@ -156,9 +156,9 @@ export function normalizeIrBuffer(audioCtx, decoded) {
     dst[maxSamples - fade + i] *= w;
   }
 
-  // Normalize energy (L2 norm) so all cabinet IRs sit at unified loudness
+  // Normalize energy (L2 norm) so normal playing peaks in -12..-6 dBFS green/yellow headroom
   const energy = Math.sqrt(sumSq);
-  const targetEnergy = 2.05; // Matches generated 2048-sample RMS ~0.045
+  const targetEnergy = 0.36;
   let scale = energy > 1e-6 ? targetEnergy / energy : 1.0;
 
   let peak = 0;
