@@ -1,0 +1,11 @@
+# Android Gradle & local build artifacts
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/app/src/main/assets/www/
+android/evoamp-release.jks
+*.apk
+*.aab
+*.log
+.DS_Store

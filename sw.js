@@ -4,7 +4,7 @@
  * so the guitar amp works completely offline on Galaxy Tab Chrome.
  */
 
-const CACHE_NAME = 'evo-amp-pwa-v2';
+const CACHE_NAME = 'evo-amp-pwa-v3';
 
 const PRECACHE_URLS = [
   './',
@@ -15,6 +15,7 @@ const PRECACHE_URLS = [
   './src/audio-engine.js',
   './src/ir-store.js',
   './src/knob.js',
+  './src/native-engine.js',
   './src/presets.js',
   './src/test-di-synth.js',
   './src/tuner.js',

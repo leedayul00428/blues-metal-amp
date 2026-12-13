@@ -2,7 +2,10 @@
 
 갤럭시 탭(Android Chrome) + **Audient EVO 4 (USB-C)** 환경에 맞춰 제작된 개인용 블루스·메탈 일렉기타 앰프 시뮬레이터 오프라인 PWA입니다.
 
-**Live App (GitHub Pages):** https://leedayul00428.github.io/blues-metal-amp/
+**Native Android APK (초저지연 C++ AAudio · 갤럭시 탭 추천):** https://github.com/leedayul00428/blues-metal-amp/releases/latest  
+**Web PWA (GitHub Pages):** https://leedayul00428.github.io/blues-metal-amp/
+
+> **왜 Native APK인가요?** Android Chrome 웹 브라우저는 OS 구조상 `getUserMedia` 왕복 지연 하한선(~20~45ms)이 있습니다. `android/` 네이티브 앱은 **Android NDK C++17 AAudio Full-Duplex (`LOW_LATENCY` + `EXCLUSIVE`)** 와 **0ms 지연 ARM64 NEON FIR 캐비닛 IR 컨볼버**로 브라우저 지연을 완전히 제거합니다.
 
 ## 주요 기능
 

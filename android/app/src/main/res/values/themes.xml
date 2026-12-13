@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.EvoAmp" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">#0e1013</item>
+        <item name="android:statusBarColor">#0e1013</item>
+        <item name="android:navigationBarColor">#0e1013</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+    </style>
+</resources>

@@ -1,0 +1,3 @@
+/home/antigravity/leedayul00428/blues-metal-amp/android/app/.cxx/RelWithDebInfo/134hqj3l/arm64-v8a/CMakeFiles/evoamp.dir
+/home/antigravity/leedayul00428/blues-metal-amp/android/app/.cxx/RelWithDebInfo/134hqj3l/arm64-v8a/CMakeFiles/edit_cache.dir
+/home/antigravity/leedayul00428/blues-metal-amp/android/app/.cxx/RelWithDebInfo/134hqj3l/arm64-v8a/CMakeFiles/rebuild_cache.dir

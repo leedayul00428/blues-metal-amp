@@ -10,6 +10,7 @@ import {
   saveCustomIrFile,
 } from './ir-store.js';
 import { TouchKnob } from './knob.js';
+import { isNativeApkRuntime, NativeAmpBridgeEngine } from './native-engine.js';
 import {
   cloneParams,
   loadLiveState,
@@ -19,6 +20,8 @@ import {
   saveUserPresets,
 } from './presets.js';
 import { analyzePitch, TUNINGS } from './tuner.js';
+
+const IS_NATIVE_APK = isNativeApkRuntime();
 
 // --- App State ---
 let userPresets = loadUserPresets();
@@ -126,8 +129,9 @@ function persistStateSoon() {
   }, 180);
 }
 
-// --- Audio Engine Instance ---
-const engine = new GuitarAmpEngine({
+// --- Audio Engine Instance (Native C++ AAudio in APK, Web Audio in Browser) ---
+const EngineClass = IS_NATIVE_APK ? NativeAmpBridgeEngine : GuitarAmpEngine;
+const engine = new EngineClass({
   onStatusChange(stats) {
     els.btnPower.classList.toggle('is-on', stats.running);
     els.btnPower.setAttribute('aria-pressed', String(stats.running));
@@ -135,23 +139,30 @@ const engine = new GuitarAmpEngine({
 
     const srK = (stats.sampleRate / 1000).toFixed(stats.sampleRate % 1000 === 0 ? 0 : 1);
     const latStr = stats.latencyMs !== null ? `${stats.latencyMs}ms` : 'LOW LAT';
+    const nativePrefix = stats.isNative ? `${stats.nativeTag} · ` : '';
     const modeStr = stats.running
       ? stats.inputMode === 'live'
         ? (stats.deviceLabel ? stats.deviceLabel.slice(0, 18) : 'EVO 4 LIVE')
         : stats.inputMode === 'di-blues'
           ? 'TEST DI BLUES'
           : 'TEST DI METAL D'
-      : 'READY';
-    els.engineMeta.textContent = `${srK}kHz · ${latStr} · ${modeStr}`;
+      : (stats.isNative ? 'AAudio READY' : 'READY');
+    els.engineMeta.textContent = `${srK}kHz · ${nativePrefix}${latStr} · ${modeStr}`;
 
     if (els.guideLatencyDiag) {
-      if (stats.running) {
+      if (stats.running && stats.isNative) {
+        const shareStr = stats.outputExclusive ? 'EXCLUSIVE' : 'SHARED';
+        els.guideLatencyDiag.textContent =
+          `실시간 진단: Native C++ AAudio (${shareStr}) · ${stats.sampleRate} Hz · Burst ${stats.renderQuantumSize}f / Buf ${stats.bufferSizeFrames}f · Est ~${latStr} · XRuns ${stats.xrunCount}`;
+      } else if (stats.running) {
         const bMs = stats.baseLatencyMs ?? 0;
         const oMs = stats.outputLatencyMs ?? 0;
         els.guideLatencyDiag.textContent =
           `실시간 진단: ${stats.sampleRate} Hz · Quantum ${stats.renderQuantumSize}f · Base ${bMs}ms / Out ${oMs}ms · ${stats.ultraLowMode ? 'ULTRA LOW (2x · 0ms CAB)' : '4x HQ · IR'}`;
       } else {
-        els.guideLatencyDiag.textContent = '현재 오디오 엔진: 대기 중 (POWER ON 후 실시간 버퍼/레이턴시 표시)';
+        els.guideLatencyDiag.textContent = stats.isNative
+          ? '현재 엔진: Native C++ AAudio 대기 중 (POWER ON 후 실시간 버스트/레이턴시 표시)'
+          : '현재 오디오 엔진: 대기 중 (POWER ON 후 실시간 버퍼/레이턴시 표시)';
       }
     }
 
@@ -859,6 +870,10 @@ function bindUiEvents() {
   });
 
   els.btnIrUpload.addEventListener('click', () => {
+    if (IS_NATIVE_APK) {
+      window.NativeAmp.pickCustomIr();
+      return;
+    }
     els.irFileInput.value = '';
     els.irFileInput.click();
   });
@@ -867,7 +882,6 @@ function bindUiEvents() {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      // Ensure AudioContext exists to decode WAV
       if (!engine.isInitialized) {
         await engine.init(params);
       }
@@ -888,9 +902,14 @@ function bindUiEvents() {
   els.btnIrDelete.addEventListener('click', async () => {
     const id = params.cab.irId;
     if (id.startsWith('builtin:')) return;
-    await deleteCustomIr(id);
-    engine.evictIrCache(id);
-    customIrs = await listCustomIrs();
+    if (IS_NATIVE_APK) {
+      window.NativeAmp.deleteCustomIr(id);
+      customIrs = JSON.parse(window.NativeAmp.listCustomIrsJson() || '[]');
+    } else {
+      await deleteCustomIr(id);
+      engine.evictIrCache(id);
+      customIrs = await listCustomIrs();
+    }
     params.cab.irId = BUILTIN_IRS[0].id;
     renderIrSelectOptions();
     if (engine.isInitialized) {
@@ -1060,13 +1079,41 @@ async function registerServiceWorker() {
 // --- Bootstrap ---
 async function bootstrap() {
   createAllKnobs();
-  customIrs = await listCustomIrs();
+  if (IS_NATIVE_APK) {
+    try {
+      customIrs = JSON.parse(window.NativeAmp.listCustomIrsJson() || '[]');
+    } catch {
+      customIrs = [];
+    }
+    window.__onNativeToast = (msg) => showToast(msg);
+    window.__onNativeCustomIrAdded = async (metaJson) => {
+      try {
+        const meta = JSON.parse(metaJson);
+        customIrs = JSON.parse(window.NativeAmp.listCustomIrsJson() || '[]');
+        params.cab.irId = meta.id;
+        params.cab.enabled = true;
+        renderIrSelectOptions();
+        engine.setCabParams({ enabled: true, irId: meta.id });
+        persistStateSoon();
+        showToast(`커스텀 IR 저장 완료: ${meta.name}`);
+      } catch {}
+    };
+  } else {
+    customIrs = await listCustomIrs();
+  }
+
   engine.setUltraLowMode(ultraLow);
   syncUiFromParams();
   renderTuningStrings();
   bindUiEvents();
+  if (IS_NATIVE_APK) {
+    await engine.init(params);
+    engine._emitEngineStatus();
+  }
   await engine.refreshAudioDevices();
-  registerServiceWorker();
+  if (!IS_NATIVE_APK) {
+    registerServiceWorker();
+  }
 }
 
 bootstrap();
