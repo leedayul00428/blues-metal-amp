@@ -26,6 +26,7 @@ const savedSession = loadLiveState();
 let activeSlot = savedSession.activeSlot;
 let params = savedSession.params;
 let tuningId = savedSession.tuningId || 'standard';
+let ultraLow = Boolean(savedSession.ultraLow);
 let customIrs = [];
 
 let saveDebounceTimer = null;
@@ -63,6 +64,7 @@ const els = {
   presetBtns: document.querySelectorAll('.preset-btn'),
   btnSavePreset: $('btn-save-preset'),
   btnResetPresets: $('btn-reset-presets'),
+  btnUltraLow: $('btn-ultra-low'),
   btnChBlues: $('btn-ch-blues'),
   btnChMetal: $('btn-ch-metal'),
   btnCabToggle: $('btn-cab-toggle'),
@@ -94,6 +96,7 @@ const els = {
   tunerStrings: $('tuner-strings'),
   modalGuide: $('modal-guide'),
   btnCloseGuide: $('btn-close-guide'),
+  guideLatencyDiag: $('guide-latency-diag'),
   toast: $('toast'),
 };
 
@@ -119,7 +122,7 @@ function formatDbShort(db) {
 function persistStateSoon() {
   clearTimeout(saveDebounceTimer);
   saveDebounceTimer = setTimeout(() => {
-    saveLiveState({ activeSlot, params, tuningId });
+    saveLiveState({ activeSlot, params, tuningId, ultraLow });
   }, 180);
 }
 
@@ -130,7 +133,7 @@ const engine = new GuitarAmpEngine({
     els.btnPower.setAttribute('aria-pressed', String(stats.running));
     els.powerLabel.textContent = stats.running ? 'POWER ON' : 'STANDBY';
 
-    const srK = (stats.sampleRate / 1000).toFixed(0);
+    const srK = (stats.sampleRate / 1000).toFixed(stats.sampleRate % 1000 === 0 ? 0 : 1);
     const latStr = stats.latencyMs !== null ? `${stats.latencyMs}ms` : 'LOW LAT';
     const modeStr = stats.running
       ? stats.inputMode === 'live'
@@ -140,6 +143,17 @@ const engine = new GuitarAmpEngine({
           : 'TEST DI METAL D'
       : 'READY';
     els.engineMeta.textContent = `${srK}kHz · ${latStr} · ${modeStr}`;
+
+    if (els.guideLatencyDiag) {
+      if (stats.running) {
+        const bMs = stats.baseLatencyMs ?? 0;
+        const oMs = stats.outputLatencyMs ?? 0;
+        els.guideLatencyDiag.textContent =
+          `실시간 진단: ${stats.sampleRate} Hz · Quantum ${stats.renderQuantumSize}f · Base ${bMs}ms / Out ${oMs}ms · ${stats.ultraLowMode ? 'ULTRA LOW (2x · 0ms CAB)' : '4x HQ · IR'}`;
+      } else {
+        els.guideLatencyDiag.textContent = '현재 오디오 엔진: 대기 중 (POWER ON 후 실시간 버퍼/레이턴시 표시)';
+      }
+    }
 
     els.btnChannelSelect.textContent = stats.channelIndex === 0 ? 'CH 1 JFET' : 'CH 2 IN';
 
@@ -602,6 +616,13 @@ function syncUiFromParams() {
   renderIrSelectOptions();
   updateDelayTapDisplay();
 
+  // Ultra-Low Latency button state
+  if (els.btnUltraLow) {
+    els.btnUltraLow.classList.toggle('is-ultra-low', ultraLow);
+    els.btnUltraLow.setAttribute('aria-pressed', String(ultraLow));
+    els.btnUltraLow.textContent = ultraLow ? 'ULTRA LOW · 0ms CAB' : '4x HQ · IR';
+  }
+
   // Active preset slot
   els.presetBtns.forEach((btn) => {
     btn.classList.toggle('is-active', Number(btn.dataset.slot) === activeSlot);
@@ -943,17 +964,34 @@ function bindUiEvents() {
     persistStateSoon();
   });
 
-  // Tuner Modal
+  // Ultra-Low Latency Mode Toggle (2x OS + 0ms Analog Fast Cab, bypasses Convolver FFT)
+  if (els.btnUltraLow) {
+    els.btnUltraLow.addEventListener('click', () => {
+      ultraLow = !ultraLow;
+      engine.setUltraLowMode(ultraLow);
+      syncUiFromParams();
+      persistStateSoon();
+      showToast(
+        ultraLow
+          ? '초저지연 모드 ON (2x OS · 0ms 아날로그 캐비닛 · Convolver 우회)'
+          : '스튜디오 모드 ON (4x OS · WAV IR 컨볼버)'
+      );
+    });
+  }
+
+  // Tuner Modal (YIN capture tap runs ONLY while modal is open -> 0% audio-thread CPU while playing!)
   const openTuner = () => {
     tunerModalOpen = true;
     els.modalTuner.hidden = false;
-    engine.setTunerHighRate(true);
+    engine.setTunerActive(true);
     renderTuningStrings();
   };
   const closeTuner = () => {
     tunerModalOpen = false;
     els.modalTuner.hidden = true;
-    engine.setTunerHighRate(false);
+    engine.setTunerActive(false);
+    els.miniTunerNote.textContent = '--';
+    els.miniTunerNote.classList.remove('in-tune');
     if (engine.tunerMuted) {
       engine.setTunerMute(false);
       els.btnTunerMute.classList.remove('is-active');
@@ -1004,7 +1042,16 @@ function bindUiEvents() {
 async function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
   try {
-    await navigator.serviceWorker.register('./sw.js', { scope: './' });
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadController && !reloaded) {
+        reloaded = true;
+        window.location.reload();
+      }
+    });
+    const reg = await navigator.serviceWorker.register('./sw.js', { scope: './' });
+    reg.update().catch(() => {});
   } catch {
     // Ignore SW errors in unsupported contexts
   }
@@ -1014,6 +1061,7 @@ async function registerServiceWorker() {
 async function bootstrap() {
   createAllKnobs();
   customIrs = await listCustomIrs();
+  engine.setUltraLowMode(ultraLow);
   syncUiFromParams();
   renderTuningStrings();
   bindUiEvents();

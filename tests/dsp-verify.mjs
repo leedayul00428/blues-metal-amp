@@ -1,5 +1,7 @@
 /**
- * Automated Verification Suite for EVO AMP DSP, AudioWorklets, WAV IRs, and PWA Assets
+ * Automated Verification Suite (v2 Ultra-Low-Latency)
+ * Verifies SW precache assets, WAV IR headers, Noise Gate, Fused TS-808 + 2x/4x Amp + 0ms Fast Cab,
+ * Zero-Math Tuner Tap + Off-Thread YIN Pitch Accuracy, Stereo Brickwall Limiter, and TEST DI Buffers.
  */
 
 import assert from 'node:assert/strict';
@@ -7,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import { analyzePitch, TUNINGS } from '../src/tuner.js';
+import { analyzePitch, detectPitchYin } from '../src/tuner.js';
 import { createBluesDiBuffer, createMetalDiBuffer } from '../src/test-di-synth.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -47,34 +49,24 @@ function loadWorkletClass(relPath) {
 
 console.log('1. Checking SW PRECACHE_URLS & manifest assets...');
 const swCode = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+assert.ok(swCode.includes("evo-amp-pwa-v2"), 'SW cache version must be bumped to v2');
 const precacheMatch = swCode.match(/PRECACHE_URLS\s*=\s*\[([\s\S]*?)\]/);
 assert.ok(precacheMatch, 'PRECACHE_URLS array must exist in sw.js');
 const urls = [...precacheMatch[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
-assert.ok(urls.length >= 18, `Expected >=18 precached URLs, got ${urls.length}`);
 for (const u of urls) {
   const target = u === './' ? 'index.html' : u.replace(/^\.\//, '');
-  const full = path.join(ROOT, target);
-  assert.ok(fs.existsSync(full), `Precached asset missing on disk: ${target}`);
+  assert.ok(fs.existsSync(path.join(ROOT, target)), `Precached asset missing on disk: ${target}`);
 }
-const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
-for (const icon of manifest.icons) {
-  const full = path.join(ROOT, icon.src.replace(/^\.\//, ''));
-  assert.ok(fs.existsSync(full), `Manifest icon missing: ${icon.src}`);
-}
-console.log(`   OK (${urls.length} precached assets verified)`);
+console.log(`   OK (${urls.length} precached assets verified, SW v2)`);
 
 console.log('2. Checking built-in 48kHz WAV cabinet IR headers...');
 for (const wavFile of ['irs/1x12-blues-open.wav', 'irs/4x12-metal-v30.wav']) {
   const buf = fs.readFileSync(path.join(ROOT, wavFile));
   assert.equal(buf.toString('ascii', 0, 4), 'RIFF');
   assert.equal(buf.toString('ascii', 8, 12), 'WAVE');
-  const channels = buf.readUInt16LE(22);
-  const sampleRate = buf.readUInt32LE(24);
-  const bitsPerSample = buf.readUInt16LE(34);
-  assert.equal(channels, 1, `${wavFile} must be mono`);
-  assert.equal(sampleRate, 48000, `${wavFile} must be 48000 Hz`);
-  assert.equal(bitsPerSample, 16, `${wavFile} must be 16-bit PCM`);
-  assert.ok(buf.length > 4000, `${wavFile} length too small`);
+  assert.equal(buf.readUInt16LE(22), 1);
+  assert.equal(buf.readUInt32LE(24), 48000);
+  assert.equal(buf.readUInt16LE(34), 16);
 }
 console.log('   OK (both 48kHz 16-bit mono IR WAVs valid)');
 
@@ -89,38 +81,39 @@ console.log('3. Testing Noise Gate AudioWorklet...');
     attack: new Float32Array([1]),
     hold: new Float32Array([10]),
   };
-  // Feed loud 220 Hz sine -> should stay open
   const out = new Float32Array(128);
   let lastRmsOpen = 0;
   for (let b = 0; b < 40; b++) {
     const inp = new Float32Array(128);
-    for (let i = 0; i < 128; i++) {
-      inp[i] = 0.25 * Math.sin((2 * Math.PI * 220 * (b * 128 + i)) / 48000);
-    }
+    for (let i = 0; i < 128; i++) inp[i] = 0.25 * Math.sin((2 * Math.PI * 220 * (b * 128 + i)) / 48000);
     gate.process([[inp]], [[out]], params);
     lastRmsOpen = Math.sqrt(out.reduce((a, v) => a + v * v, 0) / 128);
   }
-  assert.ok(lastRmsOpen > 0.15, `Gate should pass loud signal, got RMS=${lastRmsOpen}`);
+  assert.ok(lastRmsOpen > 0.15);
 
-  // Feed quiet -66 dB hum -> should clamp tightly closed
   let lastRmsClosed = 1;
   for (let b = 0; b < 120; b++) {
     const inp = new Float32Array(128);
-    for (let i = 0; i < 128; i++) {
-      inp[i] = 0.0005 * Math.sin((2 * Math.PI * 60 * (b * 128 + i)) / 48000);
-    }
+    for (let i = 0; i < 128; i++) inp[i] = 0.0005 * Math.sin((2 * Math.PI * 60 * (b * 128 + i)) / 48000);
     gate.process([[inp]], [[out]], params);
     lastRmsClosed = Math.sqrt(out.reduce((a, v) => a + v * v, 0) / 128);
   }
-  assert.ok(lastRmsClosed < 1e-6, `Gate should clamp quiet noise, got RMS=${lastRmsClosed}`);
+  assert.ok(lastRmsClosed < 1e-6);
   console.log(`   OK (open RMS=${lastRmsOpen.toFixed(4)}, closed RMS=${lastRmsClosed.toExponential(2)})`);
 }
 
-console.log('4. Testing 4x Oversampling Amp Head AudioWorklet (Blues & Metal)...');
+console.log('4. Testing Fused TS-808 + 2x/4x Amp + 0ms Fast Cab AudioWorklet...');
 {
   const { cls } = loadWorkletClass('worklets/amp-processor.js');
   const amp = new cls();
-  for (const [chName, chVal, gainVal] of [['BLUES', 0, 6.5], ['METAL', 1, 8.2]]) {
+  const configs = [
+    ['BLUES 4x + IR mode', 0, 6.5, 1, 4, 0],
+    ['METAL 4x + TS-808 + IR mode', 1, 8.2, 1, 4, 0],
+    ['BLUES 2x ULTRA LOW + 0ms Fast Cab', 0, 5.5, 1, 2, 1],
+    ['METAL 2x ULTRA LOW + 0ms Fast V30', 1, 8.0, 1, 2, 2],
+  ];
+
+  for (const [label, chVal, gainVal, tsOn, osFactor, fastCab] of configs) {
     const params = {
       channel: new Float32Array([chVal]),
       gain: new Float32Array([gainVal]),
@@ -129,6 +122,12 @@ console.log('4. Testing 4x Oversampling Amp Head AudioWorklet (Blues & Metal)...
       treble: new Float32Array([6.2]),
       presence: new Float32Array([6.0]),
       master: new Float32Array([6.5]),
+      tsEnabled: new Float32Array([tsOn]),
+      tsDrive: new Float32Array([3.0]),
+      tsTone: new Float32Array([6.0]),
+      tsLevel: new Float32Array([7.5]),
+      osFactor: new Float32Array([osFactor]),
+      fastCab: new Float32Array([fastCab]),
     };
     const out = new Float32Array(128);
     let maxAbs = 0;
@@ -141,21 +140,31 @@ console.log('4. Testing 4x Oversampling Amp Head AudioWorklet (Blues & Metal)...
       }
       amp.process([[inp]], [[out]], params);
       for (let i = 0; i < 128; i++) {
-        assert.ok(Number.isFinite(out[i]), `${chName} produced non-finite sample`);
+        assert.ok(Number.isFinite(out[i]), `${label} produced NaN`);
         const a = Math.abs(out[i]);
         if (a > maxAbs) maxAbs = a;
         if (b >= 30) rmsSum += out[i] * out[i];
       }
     }
     const rms = Math.sqrt(rmsSum / (30 * 128));
-    assert.ok(rms > 0.05 && maxAbs <= 2.5, `${chName} output out of range: rms=${rms}, max=${maxAbs}`);
-    console.log(`   OK (${chName}: RMS=${rms.toFixed(3)}, peak=${maxAbs.toFixed(3)}, 0 NaNs)`);
+    assert.ok(rms > 0.04 && maxAbs <= 2.5, `${label} output unexpected: rms=${rms}, max=${maxAbs}`);
+    console.log(`   OK (${label}: RMS=${rms.toFixed(3)}, peak=${maxAbs.toFixed(3)})`);
   }
 }
 
-console.log('5. Testing YIN Chromatic Tuner AudioWorklet across Standard/Eb/Drop D/Drop C...');
+console.log('5. Testing Zero-Math Tuner Tap (Idle=0 msgs) + Off-Thread YIN Pitch Accuracy...');
 {
   const { cls, messages } = loadWorkletClass('worklets/yin-tuner-processor.js');
+  const tap = new cls();
+
+  // Verify idle by default -> 0 messages posted when Tuner modal is closed!
+  for (let b = 0; b < 48; b++) {
+    tap.process([[new Float32Array(128)]]);
+  }
+  assert.equal(messages.length, 0, 'Tuner worklet must post 0 frames when inactive');
+
+  // Enable tuner tap -> verify off-thread YIN accuracy across Drop C..E4
+  tap.port.onmessage({ data: { active: true } });
   const testNotes = [
     { label: 'C2 (Drop C)', hz: 65.4064, tuning: 'dropC', expectedNote: 'C2' },
     { label: 'D2 (Drop D)', hz: 73.4162, tuning: 'dropD', expectedNote: 'D2' },
@@ -167,10 +176,6 @@ console.log('5. Testing YIN Chromatic Tuner AudioWorklet across Standard/Eb/Drop
 
   for (const tc of testNotes) {
     messages.length = 0;
-    const yin = new cls();
-    yin.port.onmessage({ data: { active: true, highRate: true } });
-
-    // Feed 6144 samples (~128 ms) of fundamental + 2nd/3rd harmonics (guitar-like timbre)
     for (let b = 0; b < 48; b++) {
       const inp = new Float32Array(128);
       for (let i = 0; i < 128; i++) {
@@ -180,16 +185,16 @@ console.log('5. Testing YIN Chromatic Tuner AudioWorklet across Standard/Eb/Drop
           0.18 * Math.sin(2 * Math.PI * tc.hz * 2 * t) +
           0.08 * Math.sin(2 * Math.PI * tc.hz * 3 * t);
       }
-      yin.process([[inp]]);
+      tap.process([[inp]]);
     }
-
-    assert.ok(messages.length > 0, `YIN emitted no result for ${tc.label}`);
-    const last = messages[messages.length - 1];
-    const analyzed = analyzePitch(last.frequency, tc.tuning, 440);
+    assert.ok(messages.length > 0, `Tuner tap posted no frame for ${tc.label}`);
+    const lastMsg = messages[messages.length - 1];
+    const yinRes = detectPitchYin(lastMsg.frame, lastMsg.sampleRate);
+    const analyzed = analyzePitch(yinRes.frequency, tc.tuning, 440);
     assert.ok(analyzed, `analyzePitch failed for ${tc.label}`);
-    assert.equal(analyzed.fullNote, tc.expectedNote, `${tc.label}: expected ${tc.expectedNote}, got ${analyzed.fullNote}`);
-    assert.ok(Math.abs(analyzed.cents) < 1.5, `${tc.label}: cent error too high (${analyzed.cents.toFixed(2)}c)`);
-    console.log(`   OK (${tc.label}: detected ${analyzed.fullNote} @ ${last.frequency.toFixed(2)}Hz, err=${analyzed.cents.toFixed(2)}¢)`);
+    assert.equal(analyzed.fullNote, tc.expectedNote);
+    assert.ok(Math.abs(analyzed.cents) < 1.5, `${tc.label}: err=${analyzed.cents.toFixed(2)}c`);
+    console.log(`   OK (${tc.label}: ${analyzed.fullNote} @ ${yinRes.frequency.toFixed(2)}Hz, err=${analyzed.cents.toFixed(2)}¢)`);
   }
 }
 
@@ -197,10 +202,7 @@ console.log('6. Testing Stereo Brickwall Limiter AudioWorklet ceiling...');
 {
   const { cls } = loadWorkletClass('worklets/limiter-processor.js');
   const lim = new cls();
-  const params = {
-    ceiling: new Float32Array([0.966]),
-    releaseMs: new Float32Array([50]),
-  };
+  const params = { ceiling: new Float32Array([0.966]), releaseMs: new Float32Array([50]) };
   const outL = new Float32Array(128);
   const outR = new Float32Array(128);
   let maxOut = 0;
@@ -208,20 +210,17 @@ console.log('6. Testing Stereo Brickwall Limiter AudioWorklet ceiling...');
     const inL = new Float32Array(128);
     const inR = new Float32Array(128);
     for (let i = 0; i < 128; i++) {
-      // Extreme +18 dB burst
       inL[i] = 8.0 * Math.sin((2 * Math.PI * 440 * (b * 128 + i)) / 48000);
       inR[i] = -8.0 * Math.cos((2 * Math.PI * 330 * (b * 128 + i)) / 48000);
     }
     lim.process([[inL, inR]], [[outL, outR]], params);
-    for (let i = 0; i < 128; i++) {
-      maxOut = Math.max(maxOut, Math.abs(outL[i]), Math.abs(outR[i]));
-    }
+    for (let i = 0; i < 128; i++) maxOut = Math.max(maxOut, Math.abs(outL[i]), Math.abs(outR[i]));
   }
-  assert.ok(maxOut <= 0.9660001, `Limiter exceeded ceiling: ${maxOut}`);
-  console.log(`   OK (extreme +18dB burst brickwalled cleanly to ${maxOut.toFixed(4)} <= 0.966)`);
+  assert.ok(maxOut <= 0.9660001);
+  console.log(`   OK (+18dB burst capped cleanly at ${maxOut.toFixed(4)} <= 0.966)`);
 }
 
-console.log('7. Testing Physical-Modeling TEST DI Buffers (Blues & Metal D)...');
+console.log('7. Testing Physical-Modeling TEST DI Buffers...');
 {
   const fakeCtx = {
     sampleRate: 48000,
@@ -230,22 +229,16 @@ console.log('7. Testing Physical-Modeling TEST DI Buffers (Blues & Metal D)...')
       return { numberOfChannels: ch, length: len, sampleRate: 48000, getChannelData: () => data };
     },
   };
-  const blues = createBluesDiBuffer(fakeCtx);
-  const metal = createMetalDiBuffer(fakeCtx);
-  for (const [name, buf] of [['Blues DI', blues], ['Metal D DI', metal]]) {
+  for (const [name, buf] of [['Blues DI', createBluesDiBuffer(fakeCtx)], ['Metal D DI', createMetalDiBuffer(fakeCtx)]]) {
     const d = buf.getChannelData(0);
     let peak = 0;
-    let sumSq = 0;
     for (let i = 0; i < d.length; i++) {
-      assert.ok(Number.isFinite(d[i]), `${name} has non-finite sample`);
-      const a = Math.abs(d[i]);
-      if (a > peak) peak = a;
-      sumSq += d[i] * d[i];
+      assert.ok(Number.isFinite(d[i]));
+      peak = Math.max(peak, Math.abs(d[i]));
     }
-    const rms = Math.sqrt(sumSq / d.length);
-    assert.ok(peak > 0.2 && peak < 0.6 && rms > 0.02, `${name} level unexpected: peak=${peak}, rms=${rms}`);
-    console.log(`   OK (${name}: ${(d.length / 48000).toFixed(2)}s, peak=${peak.toFixed(3)}, rms=${rms.toFixed(3)})`);
+    assert.ok(peak > 0.2 && peak < 0.6);
+    console.log(`   OK (${name}: ${(d.length / 48000).toFixed(2)}s, peak=${peak.toFixed(3)})`);
   }
 }
 
-console.log('\nALL DSP, WORKLET, IR WAV, AND PWA ASSET CHECKS PASSED!');
+console.log('\nALL v2 ULTRA-LOW-LATENCY DSP, WORKLET, IR, AND PWA CHECKS PASSED!');

@@ -150,7 +150,9 @@
             <div class="amp-brand">
               <span class="jewel-lamp" aria-hidden="true"></span>
               <span class="amp-model-name">DUAL IRON 50</span>
-              <span class="amp-tech-badge">4x OVERSAMPLED TUBE DSP</span>
+              <button id="btn-ultra-low" class="amp-tech-badge" type="button" aria-pressed="false" title="초저지연 모드 전환 (2x OS + 0ms Fast Cab, Convolver FFT 우회)">
+                4x HQ · IR
+              </button>
             </div>
 
             <div class="channel-switch" role="group" aria-label="앰프 채널 선택">
@@ -362,7 +364,12 @@
         </ol>
 
         <div class="guide-warn">
-          <strong>하울링 &amp; 청력 보호 안전장치:</strong> 연주 중 EVO 4 USB 케이블이 빠지면 갤럭시 탭 내장 마이크로 전환되며 발생하는 하울링을 막기 위해 <strong>자동으로 즉시 음소거(SAFETY MUTE)</strong>됩니다. 또한 출력단에 <strong>-0.3 dBFS 브릭월 리미터</strong>가 항상 작동하며, 처음 연결 시 EVO 4 헤드폰 볼륨은 낮게 시작해 주세요.
+          <strong>레이턴시(지연 시간) 최소화 필수 체크:</strong><br />
+          • <strong>헤드폰/스피커는 반드시 EVO 4 본체 단자에 유선 직결!</strong> (블루투스 이어폰이나 갤럭시 탭 스피커 출력은 +40~250ms 지연을 강제 유발합니다.)<br />
+          • 갤럭시 탭 <strong>설정 → 소리 및 진동 → 음질 및 음향 효과 → Dolby Atmos 끄기</strong>.<br />
+          • 앰프 상단 <strong><code>4x HQ · IR</code> 버튼</strong>을 눌러 <strong><code>ULTRA LOW (0ms CAB · 2x)</code></strong>로 전환하고, 리버브/딜레이를 끄면 DSP 내부 지연을 0ms 수준으로 줄입니다.<br />
+          • <span id="guide-latency-diag">현재 오디오 엔진: 대기 중 (POWER ON 후 실시간 버퍼/레이턴시 표시)</span><br /><br />
+          <strong>하울링 &amp; 청력 보호:</strong> 연주 중 EVO 4 USB 케이블이 빠지면 <strong>자동 즉시 음소거(SAFETY MUTE)</strong>되며, 출력단 <strong>-0.3 dBFS 브릭월 리미터</strong>가 항상 보호합니다.
         </div>
       </div>
     </div>

@@ -630,12 +630,26 @@ body {
 .amp-tech-badge {
   font-family: var(--font-mono);
   font-size: 10px;
-  color: var(--text-muted);
+  font-weight: 700;
+  color: var(--text-secondary);
   letter-spacing: 0.05em;
-  padding: 2px 7px;
-  border-radius: 4px;
-  background: rgba(0, 0, 0, 0.35);
-  border: 1px solid var(--border-subtle);
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.42);
+  border: 1px solid var(--border-mid);
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.amp-tech-badge:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.amp-tech-badge.is-ultra-low {
+  background: rgba(56, 201, 118, 0.16);
+  color: var(--accent-ok);
+  border-color: rgba(56, 201, 118, 0.55);
 }
 
 /* Channel Switch (BLUES / METAL) */

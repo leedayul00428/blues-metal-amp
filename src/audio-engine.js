@@ -1,55 +1,32 @@
 /**
- * EVO Blues & Metal Amp — Web Audio DSP Engine & EVO 4 Hardware I/O Manager
+ * EVO Blues & Metal Amp — Ultra-Low-Latency Web Audio DSP Engine & EVO 4 I/O
  *
- * Signal Chain (48 kHz, latencyHint: 'interactive'):
- *   [EVO 4 Front JFET Ch1 Mono / Test DI]
- *      ├──► AudioWorklet YIN Chromatic Tuner (Pre-FX dry DI)
- *      ▼
- *   [1. AudioWorklet Noise Gate]
- *      ▼
- *   [2. TS-808 Overdrive / Booster (4x WaveShaper + Mid Hump + Clean Blend)]
- *      ▼
- *   [3. AudioWorklet 2-Channel 4x Oversampling Amp Head (BLUES / METAL)]
- *      ▼
- *   [4. Cabinet IR Convolver + Lo-Cut HPF + Hi-Cut LPF]
- *      ▼
- *   [5. Spring Reverb (Stereo Tank IR + Tone + Decay)]
- *      ▼
- *   [6. Stereo Ping-Pong Solo Delay (Tap Tempo + Subdivisions)]
- *      ▼
- *   [7. Safety Mute + AudioWorklet Stereo Brickwall Limiter (-0.3 dBFS)]
- *      ▼
- *   [Stereo L+R Output (ctx.destination)]
+ * Latency Optimizations (v2):
+ *  1. Hardware-native AudioContext sampleRate (never triggers OS resampler off Fast Path)
+ *     + latencyHint: 0 + renderSizeHint: 'hardware' (Android AAudio/Oboe min burst).
+ *  2. getUserMedia latency: { ideal: 0 } + all WebRTC DSP flags disabled.
+ *  3. YIN Tuner pitch math moved completely OFF the real-time AudioWorklet thread
+ *     and stays 100% idle (0 CPU) while playing -> prevents AAudio buffer escalation!
+ *  4. TS-808 diode clipping fused inside amp-processor's minimum-phase oversampler
+ *     (eliminates WaveShaperNode 4x linear-phase FIR delay).
+ *  5. Bypassed heavy nodes (2.8s Spring Reverb Convolver, Stereo Delay, Cab Convolver
+ *     in 0ms Fast Cab mode) are physically disconnected from the audio graph (0 idle FFT).
  */
 
 import { loadIrAudioBuffer } from './ir-store.js';
 import { createBluesDiBuffer, createMetalDiBuffer } from './test-di-synth.js';
-
-const DIODE_CURVE_SIZE = 4096;
-
-function createTs808ClipCurve() {
-  const curve = new Float32Array(DIODE_CURVE_SIZE);
-  for (let i = 0; i < DIODE_CURVE_SIZE; i++) {
-    const x = (i * 2) / (DIODE_CURVE_SIZE - 1) - 1;
-    // Symmetrical silicon diode soft clipping (1N914 / 1N4148 style)
-    const driven = x * 3.4;
-    curve[i] = Math.tanh(driven) * 0.85;
-  }
-  return curve;
-}
+import { detectPitchYin } from './tuner.js';
 
 /**
- * Procedurally synthesize an authentic stereo guitar spring-reverb tank IR
- * (dispersive chirped early reflections + warm band-limited metallic flutter tail).
+ * Procedurally synthesize an authentic stereo guitar spring-reverb tank IR.
  */
 function buildSpringReverbIR(ctx, decayPercent) {
   const sr = ctx.sampleRate;
   const decayNorm = Math.max(0.05, Math.min(1.0, decayPercent / 100));
-  const durationSec = 0.65 + decayNorm * 2.15; // 0.65 s .. 2.8 s
+  const durationSec = 0.6 + decayNorm * 1.9; // 0.6 s .. 2.5 s
   const length = Math.floor(sr * durationSec);
   const buffer = ctx.createBuffer(2, length, sr);
 
-  // Deterministic PRNG for zero flicker across rebuilds
   let seed = 19630428;
   const rand = () => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
@@ -59,7 +36,6 @@ function buildSpringReverbIR(ctx, decayPercent) {
   for (let ch = 0; ch < 2; ch++) {
     const out = buffer.getChannelData(ch);
 
-    // Classic dispersive spring-tank chirped echoes ("drip" character)
     const springTaps = ch === 0
       ? [0.011, 0.023, 0.037, 0.052, 0.071, 0.094, 0.121]
       : [0.013, 0.027, 0.041, 0.058, 0.077, 0.102, 0.129];
@@ -70,20 +46,18 @@ function buildSpringReverbIR(ctx, decayPercent) {
       const chirpLen = Math.floor(0.008 * sr);
       for (let k = 0; k < chirpLen && start + k < length; k++) {
         const u = k / chirpLen;
-        // Downward dispersive chirp typical of helical steel reverb springs
         const freq = 2600 - u * 1650;
         const win = Math.sin(Math.PI * u);
         out[start + k] += Math.sin(2 * Math.PI * freq * (k / sr)) * win * amp;
       }
     }
 
-    // Diffused metallic spring tail with gentle flutter modulation
-    const tau = (0.18 + decayNorm * 0.62) * sr;
+    const tau = (0.16 + decayNorm * 0.56) * sr;
     let lp = 0;
     let hpX = 0;
     let hpY = 0;
-    const lpAlpha = 0.22; // ~3.8 kHz natural spring bandwidth
-    const hpAlpha = 0.965; // ~260 Hz spring low cut
+    const lpAlpha = 0.22;
+    const hpAlpha = 0.965;
     const flutterFreq = ch === 0 ? 4.3 : 4.7;
 
     for (let i = Math.floor(0.008 * sr); i < length; i++) {
@@ -97,13 +71,11 @@ function buildSpringReverbIR(ctx, decayPercent) {
       out[i] += hp * env * flutter * 0.32;
     }
 
-    // Smooth tail fade-out
     const fade = Math.min(512, length);
     for (let i = 0; i < fade; i++) {
       out[length - fade + i] *= 1 - i / fade;
     }
 
-    // Normalize channel RMS
     let sumSq = 0;
     for (let i = 0; i < length; i++) sumSq += out[i] * out[i];
     const rms = Math.sqrt(sumSq / length);
@@ -143,6 +115,12 @@ export class GuitarAmpEngine {
     this.safetyMuted = false;
     this.safetyReason = '';
 
+    // Performance / Ultra-Low Latency options
+    this.ultraLowMode = false; // When true: 2x OS + 0ms Fast Analog Cab (0 Convolver FFT!)
+    this.reverbConnected = false;
+    this.delayConnected = false;
+    this.cabIrConnected = false;
+
     // Wake lock
     this.wakeLockEnabled = true;
     this.wakeLockSentinel = null;
@@ -153,10 +131,8 @@ export class GuitarAmpEngine {
     this.reverbRebuildTimer = null;
     this.lastReverbDecay = null;
 
-    // Last applied parameter snapshot
     this.params = null;
 
-    // Bind global listeners
     this._onDeviceChange = this._handleDeviceChange.bind(this);
     this._onVisibilityChange = this._handleVisibilityChange.bind(this);
   }
@@ -171,16 +147,25 @@ export class GuitarAmpEngine {
     }
 
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    try {
-      this.ctx = new AudioCtx({
-        sampleRate: 48000,
-        latencyHint: 'interactive',
-      });
-    } catch {
-      this.ctx = new AudioCtx({ latencyHint: 'interactive' });
+    // CRITICAL FOR ANDROID FAST PATH:
+    // Request latencyHint: 0 + hardware native sampleRate (do not force resampler!)
+    // + renderSizeHint: 'hardware' where supported to avoid 128-vs-192 frame FIFO doubling.
+    const optionFallbacks = [
+      { latencyHint: 0, renderSizeHint: 'hardware' },
+      { latencyHint: 0 },
+      { latencyHint: 'interactive' },
+    ];
+    let created = null;
+    for (const opts of optionFallbacks) {
+      try {
+        created = new AudioCtx(opts);
+        break;
+      } catch {
+        // Try next fallback
+      }
     }
+    this.ctx = created || new AudioCtx();
 
-    // Load all 4 AudioWorklets using relative paths (GitHub Pages subpath safe!)
     await Promise.all([
       this.ctx.audioWorklet.addModule('./worklets/noise-gate-processor.js'),
       this.ctx.audioWorklet.addModule('./worklets/amp-processor.js'),
@@ -191,11 +176,9 @@ export class GuitarAmpEngine {
     this._buildGraph();
     this.isInitialized = true;
 
-    // Apply initial parameters & load initial cabinet IR
     this.applyAllParams(this.params);
     await this.setCabinetIr(this.params.cab.irId);
 
-    // Register USB disconnect & visibility listeners
     if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
       navigator.mediaDevices.addEventListener('devicechange', this._onDeviceChange);
     }
@@ -209,7 +192,7 @@ export class GuitarAmpEngine {
     this.inputBus = ctx.createGain();
     this.inputBus.gain.value = 1.0;
 
-    // --- Chromatic YIN Tuner (Pre-FX dry tap) ---
+    // --- Zero-Overhead Tuner Capture Tap (Idle unless Tuner modal is open!) ---
     this.tunerNode = new AudioWorkletNode(ctx, 'yin-tuner-processor', {
       numberOfInputs: 1,
       numberOfOutputs: 0,
@@ -217,7 +200,12 @@ export class GuitarAmpEngine {
       channelCountMode: 'explicit',
     });
     this.tunerNode.port.onmessage = (e) => {
-      this.callbacks.onTunerData?.(e.data);
+      const msg = e.data;
+      if (msg && msg.frame) {
+        // YIN runs completely OFF the real-time audio thread!
+        const result = detectPitchYin(msg.frame, msg.sampleRate || ctx.sampleRate);
+        this.callbacks.onTunerData?.(result);
+      }
     };
     this.inputBus.connect(this.tunerNode);
 
@@ -234,55 +222,7 @@ export class GuitarAmpEngine {
     };
     this.inputBus.connect(this.gateNode);
 
-    // --- 2. TS-808 Overdrive / Booster ---
-    this.tsBypassGain = ctx.createGain();
-    this.tsWetGain = ctx.createGain();
-    this.tsOutSum = ctx.createGain();
-
-    this.tsInHpf = ctx.createBiquadFilter();
-    this.tsInHpf.type = 'highpass';
-    this.tsInHpf.frequency.value = 720;
-    this.tsInHpf.Q.value = 0.707;
-
-    this.tsPreGain = ctx.createGain();
-    this.tsClipper = ctx.createWaveShaper();
-    this.tsClipper.curve = createTs808ClipCurve();
-    this.tsClipper.oversample = '4x';
-
-    // Authentic TS-808 clean-blend in non-inverting op-amp loop
-    this.tsCleanBlend = ctx.createGain();
-    this.tsCleanBlend.gain.value = 0.24;
-
-    this.tsMidHump = ctx.createBiquadFilter();
-    this.tsMidHump.type = 'peaking';
-    this.tsMidHump.frequency.value = 780;
-    this.tsMidHump.Q.value = 1.1;
-    this.tsMidHump.gain.value = 4.6;
-
-    this.tsToneLpf = ctx.createBiquadFilter();
-    this.tsToneLpf.type = 'lowpass';
-    this.tsToneLpf.frequency.value = 2800;
-    this.tsToneLpf.Q.value = 0.7;
-
-    this.tsLevelGain = ctx.createGain();
-
-    // Bypass path
-    this.gateNode.connect(this.tsBypassGain);
-    this.tsBypassGain.connect(this.tsOutSum);
-
-    // Wet TS-808 path
-    this.gateNode.connect(this.tsInHpf);
-    this.tsInHpf.connect(this.tsPreGain);
-    this.tsPreGain.connect(this.tsClipper);
-    this.tsClipper.connect(this.tsMidHump);
-    this.tsInHpf.connect(this.tsCleanBlend);
-    this.tsCleanBlend.connect(this.tsMidHump);
-    this.tsMidHump.connect(this.tsToneLpf);
-    this.tsToneLpf.connect(this.tsLevelGain);
-    this.tsLevelGain.connect(this.tsWetGain);
-    this.tsWetGain.connect(this.tsOutSum);
-
-    // --- 3. AudioWorklet 2-Channel 4x Oversampling Amp Head ---
+    // --- 2 & 3. Fused TS-808 + 2x/4x Oversampled 2-Ch Tube Amp + Optional 0ms Fast Cab ---
     this.ampNode = new AudioWorkletNode(ctx, 'amp-processor', {
       numberOfInputs: 1,
       numberOfOutputs: 1,
@@ -290,9 +230,9 @@ export class GuitarAmpEngine {
       channelCount: 1,
       channelCountMode: 'explicit',
     });
-    this.tsOutSum.connect(this.ampNode);
+    this.gateNode.connect(this.ampNode);
 
-    // --- 4. Cabinet IR Convolver + Lo/Hi-Cut ---
+    // --- 4. Cabinet Lo/Hi-Cut + Optional WAV IR Convolver ---
     this.cabLoCut = ctx.createBiquadFilter();
     this.cabLoCut.type = 'highpass';
     this.cabLoCut.frequency.value = 85;
@@ -304,7 +244,7 @@ export class GuitarAmpEngine {
     this.cabHiCut.Q.value = 0.707;
 
     this.cabConvolver = ctx.createConvolver();
-    this.cabConvolver.normalize = false; // We RMS-normalize IRs explicitly for consistent loudness
+    this.cabConvolver.normalize = false;
 
     this.cabWetGain = ctx.createGain();
     this.cabBypassGain = ctx.createGain();
@@ -313,17 +253,16 @@ export class GuitarAmpEngine {
     this.ampNode.connect(this.cabLoCut);
     this.cabLoCut.connect(this.cabHiCut);
 
-    // Wet cab path
-    this.cabHiCut.connect(this.cabConvolver);
-    this.cabConvolver.connect(this.cabWetGain);
-    this.cabWetGain.connect(this.cabOutSum);
-
-    // Cab bypass path (attenuated slightly so bypassing IR doesn't blast volume)
+    // Direct/fast-cab path (always available, gain modulated cleanly)
     this.cabHiCut.connect(this.cabBypassGain);
     this.cabBypassGain.connect(this.cabOutSum);
 
-    // --- 5. Stereo Spring Reverb ---
-    // Expand mono post-cab into balanced dual-mono L+R dry bus
+    // IR Convolver path (connected dynamically ONLY when IR mode is active!)
+    this.cabConvolver.connect(this.cabWetGain);
+    this.cabWetGain.connect(this.cabOutSum);
+    this.cabIrConnected = false;
+
+    // --- 5. Stereo Dry Bus + Dynamic-Connect Spring Reverb ---
     this.postCabStereo = ctx.createChannelMerger(2);
     this.cabOutSum.connect(this.postCabStereo, 0, 0);
     this.cabOutSum.connect(this.postCabStereo, 0, 1);
@@ -348,24 +287,22 @@ export class GuitarAmpEngine {
     this.postReverbSum.channelCount = 2;
     this.postReverbSum.channelCountMode = 'explicit';
 
-    // Dry stereo path
     this.postCabStereo.connect(this.reverbDryGain);
     this.reverbDryGain.connect(this.postReverbSum);
 
-    // Wet spring tank path
-    this.cabOutSum.connect(this.reverbPreDelay);
+    // Spring reverb chain (input connected ONLY when reverb.enabled === true!)
     this.reverbPreDelay.connect(this.reverbConvolver);
     this.reverbConvolver.connect(this.reverbTone);
     this.reverbTone.connect(this.reverbWetGain);
     this.reverbWetGain.connect(this.postReverbSum);
+    this.reverbConnected = false;
 
-    // --- 6. Stereo Ping-Pong Solo Delay ---
+    // --- 6. Dynamic-Connect Stereo Ping-Pong Solo Delay ---
     this.delayDryGain = ctx.createGain();
     this.delayDryGain.gain.value = 1.0;
     this.delayWetGain = ctx.createGain();
     this.delaySendGain = ctx.createGain();
 
-    // Mono send extracted cleanly for true ping-pong bounce L -> R -> L
     this.delayL = ctx.createDelay(2.0);
     this.delayR = ctx.createDelay(2.0);
 
@@ -386,7 +323,7 @@ export class GuitarAmpEngine {
 
     this.delayPanMerger = ctx.createChannelMerger(2);
     this.delayCrossLtoR = ctx.createGain();
-    this.delayCrossLtoR.gain.value = 0.22; // Slight natural width blend
+    this.delayCrossLtoR.gain.value = 0.22;
     this.delayCrossRtoL = ctx.createGain();
     this.delayCrossRtoL.gain.value = 0.22;
 
@@ -394,24 +331,18 @@ export class GuitarAmpEngine {
     this.postDelaySum.channelCount = 2;
     this.postDelaySum.channelCountMode = 'explicit';
 
-    // Dry path
     this.postReverbSum.connect(this.delayDryGain);
     this.delayDryGain.connect(this.postDelaySum);
 
-    // Stereo ping-pong wet network
-    this.cabOutSum.connect(this.delaySendGain);
+    // Delay feedback network (send connected ONLY when delay.enabled === true!)
     this.delaySendGain.connect(this.delayL);
-
-    // L -> filter -> R -> filter -> feedback -> L
     this.delayL.connect(this.delayFbLpfL);
     this.delayFbLpfL.connect(this.delayFbHpfL);
     this.delayFbHpfL.connect(this.delayR);
-
     this.delayR.connect(this.delayFbLpfR);
     this.delayFbLpfR.connect(this.delayFbGain);
     this.delayFbGain.connect(this.delayL);
 
-    // Merge L & R taps to stereo output
     this.delayFbHpfL.connect(this.delayPanMerger, 0, 0);
     this.delayFbHpfL.connect(this.delayCrossLtoR);
     this.delayCrossLtoR.connect(this.delayPanMerger, 0, 1);
@@ -422,6 +353,7 @@ export class GuitarAmpEngine {
 
     this.delayPanMerger.connect(this.delayWetGain);
     this.delayWetGain.connect(this.postDelaySum);
+    this.delayConnected = false;
 
     // --- 7. Master Output + Safety Mute + Brickwall Limiter ---
     this.masterOutputGain = ctx.createGain();
@@ -441,6 +373,52 @@ export class GuitarAmpEngine {
     this.postDelaySum.connect(this.masterOutputGain);
     this.masterOutputGain.connect(this.limiterNode);
     this.limiterNode.connect(ctx.destination);
+  }
+
+  _syncCabRouting() {
+    if (!this.ctx || !this.ampNode) return;
+    const c = this.params.cab;
+    const useFastCab = Boolean(c.enabled && (this.ultraLowMode || c.mode === 'fast'));
+    const useIrConvolver = Boolean(c.enabled && !useFastCab);
+    const now = this.ctx.currentTime;
+
+    // Select 0ms Fast Analog Cab voicing inside amp-processor (1 = 1x12 Blues, 2 = 4x12 V30)
+    let fastCabCode = 0;
+    if (useFastCab) {
+      const isV30 = c.irId === 'builtin:4x12-metal-v30' || this.params.channel === 'metal';
+      fastCabCode = isV30 ? 2 : 1;
+    }
+    this.ampNode.parameters.get('fastCab').setValueAtTime(fastCabCode, now);
+    this.ampNode.parameters.get('osFactor').setValueAtTime(this.ultraLowMode ? 2 : 4, now);
+
+    // Physically connect/disconnect ConvolverNode so 0 idle FFT runs in Fast Cab or Bypass!
+    if (useIrConvolver && !this.cabIrConnected) {
+      this.cabHiCut.connect(this.cabConvolver);
+      this.cabIrConnected = true;
+    } else if (!useIrConvolver && this.cabIrConnected) {
+      try { this.cabHiCut.disconnect(this.cabConvolver); } catch {}
+      this.cabIrConnected = false;
+    }
+
+    if (useIrConvolver) {
+      this.cabWetGain.gain.setTargetAtTime(1.0, now, 0.008);
+      this.cabBypassGain.gain.setTargetAtTime(0.0, now, 0.008);
+    } else if (useFastCab) {
+      this.cabWetGain.gain.setTargetAtTime(0.0, now, 0.008);
+      this.cabBypassGain.gain.setTargetAtTime(1.0, now, 0.008);
+    } else {
+      // Raw amp bypass
+      this.cabWetGain.gain.setTargetAtTime(0.0, now, 0.008);
+      this.cabBypassGain.gain.setTargetAtTime(0.42, now, 0.008);
+    }
+  }
+
+  setUltraLowMode(enabled) {
+    this.ultraLowMode = Boolean(enabled);
+    if (this.isInitialized) {
+      this._syncCabRouting();
+    }
+    this._emitEngineStatus();
   }
 
   async start(mode = this.inputMode, deviceId = this.selectedDeviceId) {
@@ -486,7 +464,6 @@ export class GuitarAmpEngine {
       return;
     }
 
-    // Clear safety mute when deliberately switching source (e.g. to Test DI or reconnecting EVO 4)
     this.safetyMuted = false;
     this.safetyReason = '';
     this._updateOutputMuteGain();
@@ -500,9 +477,7 @@ export class GuitarAmpEngine {
     if (this.liveSplitter && this.inputBus) {
       try {
         this.liveSplitter.disconnect();
-      } catch {
-        // Ignore if not connected
-      }
+      } catch {}
       this.liveSplitter.connect(this.inputBus, this.inputChannelIndex, 0);
     }
     this._emitEngineStatus();
@@ -528,7 +503,8 @@ export class GuitarAmpEngine {
 
     const audioConstraints = {
       channelCount: { ideal: 2 },
-      sampleRate: { ideal: 48000 },
+      sampleRate: { ideal: this.ctx ? this.ctx.sampleRate : 48000 },
+      latency: { ideal: 0 },
       echoCancellation: false,
       noiseSuppression: false,
       autoGainControl: false,
@@ -536,6 +512,7 @@ export class GuitarAmpEngine {
       googAutoGainControl: false,
       googNoiseSuppression: false,
       googHighpassFilter: false,
+      googTypingNoiseDetection: false,
     };
 
     if (this.selectedDeviceId) {
@@ -546,7 +523,6 @@ export class GuitarAmpEngine {
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints, video: false });
     } catch (err) {
-      // If exact deviceId failed (e.g. replugged with new ID), retry with default device
       if (this.selectedDeviceId && (err.name === 'OverconstrainedError' || err.name === 'NotFoundError')) {
         delete audioConstraints.deviceId;
         this.selectedDeviceId = '';
@@ -562,7 +538,6 @@ export class GuitarAmpEngine {
     this.activeDeviceId = settings.deviceId || this.selectedDeviceId || '';
     this.activeDeviceLabel = track.label || 'Audio Input';
 
-    // Listen for physical USB cable disconnect / track termination
     track.addEventListener('ended', () => {
       if (this.isRunning && this.inputMode === 'live') {
         this._triggerSafetyMute('오디오 입력 트랙이 종료되었습니다 (USB 연결 해제 감지).');
@@ -571,13 +546,11 @@ export class GuitarAmpEngine {
 
     track.addEventListener('mute', () => {
       if (this.isRunning && this.inputMode === 'live') {
-        // Check shortly whether USB device vanished
         setTimeout(() => this._verifyLiveDevicePresent(), 220);
       }
     });
 
     this.liveSource = this.ctx.createMediaStreamSource(stream);
-    // Extract Ch 1 (Left / index 0 = EVO 4 Front JFET Instrument Input) as true mono
     const numChannels = Math.max(2, this.liveSource.channelCount || 2);
     this.liveSplitter = this.ctx.createChannelSplitter(numChannels);
     this.liveSource.connect(this.liveSplitter);
@@ -585,7 +558,6 @@ export class GuitarAmpEngine {
     const safeChannel = Math.min(this.inputChannelIndex, numChannels - 1);
     this.liveSplitter.connect(this.inputBus, safeChannel, 0);
 
-    // Refresh device list now that permission is granted so real labels (Audient EVO 4) appear
     await this.refreshAudioDevices();
   }
 
@@ -646,7 +618,6 @@ export class GuitarAmpEngine {
   async _handleDeviceChange() {
     const inputs = await this.refreshAudioDevices();
     if (!this.isRunning || this.inputMode !== 'live') return;
-
     await this._verifyLiveDevicePresent(inputs);
   }
 
@@ -671,20 +642,15 @@ export class GuitarAmpEngine {
     this.safetyMuted = true;
     this.safetyReason = reason;
 
-    // Instant click-free ramp to zero before anything can feedback through tablet mic
     if (this.ctx && this.masterOutputGain) {
       const now = this.ctx.currentTime;
       this.masterOutputGain.gain.cancelScheduledValues(now);
       this.masterOutputGain.gain.setTargetAtTime(0.0, now, 0.004);
     }
 
-    // Immediately drop live input stream so OS cannot auto-switch to built-in tablet mic
     this._disconnectLiveInput();
 
-    this.callbacks.onSafetyMute?.({
-      muted: true,
-      reason,
-    });
+    this.callbacks.onSafetyMute?.({ muted: true, reason });
     this._emitEngineStatus();
   }
 
@@ -711,9 +677,9 @@ export class GuitarAmpEngine {
     this._updateOutputMuteGain();
   }
 
-  setTunerHighRate(highRate) {
+  setTunerActive(active) {
     if (this.tunerNode) {
-      this.tunerNode.port.postMessage({ highRate: Boolean(highRate) });
+      this.tunerNode.port.postMessage({ active: Boolean(active) });
     }
   }
 
@@ -758,9 +724,7 @@ export class GuitarAmpEngine {
 
   async _releaseWakeLock() {
     if (this.wakeLockSentinel) {
-      try {
-        await this.wakeLockSentinel.release();
-      } catch {}
+      try { await this.wakeLockSentinel.release(); } catch {}
       this.wakeLockSentinel = null;
     }
     this.callbacks.onWakeLockChange?.(false, 'wakeLock' in navigator);
@@ -772,7 +736,7 @@ export class GuitarAmpEngine {
     }
   }
 
-  // --- Parameter Setters (All click-free smoothed!) ---
+  // --- Parameter Setters ---
   applyAllParams(params) {
     this.params = JSON.parse(JSON.stringify(params));
     if (!this.isInitialized) return;
@@ -791,6 +755,7 @@ export class GuitarAmpEngine {
     if (!this.ampNode) return;
     const val = channel === 'metal' ? 1 : 0;
     this.ampNode.parameters.get('channel').setValueAtTime(val, this.ctx.currentTime);
+    this._syncCabRouting();
   }
 
   setAmpParams(amp) {
@@ -816,28 +781,13 @@ export class GuitarAmpEngine {
 
   setTs808Params(ts) {
     if (this.params) this.params.ts808 = { ...this.params.ts808, ...ts };
-    if (!this.tsPreGain) return;
+    if (!this.ampNode) return;
     const now = this.ctx.currentTime;
     const p = this.params.ts808;
-
-    // Bypass crossfade
-    this.tsWetGain.gain.setTargetAtTime(p.enabled ? 1.0 : 0.0, now, 0.008);
-    this.tsBypassGain.gain.setTargetAtTime(p.enabled ? 0.0 : 1.0, now, 0.008);
-
-    // Drive (0..10) -> op-amp clip gain (1.1 .. 24.0)
-    const dNorm = p.drive / 10;
-    const preGain = 1.15 + Math.pow(dNorm, 1.5) * 23.0;
-    this.tsPreGain.gain.setTargetAtTime(preGain, now, 0.01);
-
-    // Tone (0..10) -> passive lowpass (900 Hz .. 5400 Hz)
-    const tNorm = p.tone / 10;
-    const toneFreq = 900 * Math.pow(6.0, tNorm);
-    this.tsToneLpf.frequency.setTargetAtTime(toneFreq, now, 0.012);
-
-    // Level (0..10) -> output boost (0.25 .. 3.4, ~+10.6 dB at max to slam metal amp)
-    const lNorm = p.level / 10;
-    const lvl = 0.28 + Math.pow(lNorm, 1.35) * 3.1;
-    this.tsLevelGain.gain.setTargetAtTime(lvl, now, 0.01);
+    this.ampNode.parameters.get('tsEnabled').setValueAtTime(p.enabled ? 1 : 0, now);
+    this.ampNode.parameters.get('tsDrive').setValueAtTime(p.drive, now);
+    this.ampNode.parameters.get('tsTone').setValueAtTime(p.tone, now);
+    this.ampNode.parameters.get('tsLevel').setValueAtTime(p.level, now);
   }
 
   setCabParams(cab) {
@@ -848,8 +798,7 @@ export class GuitarAmpEngine {
 
     this.cabLoCut.frequency.setTargetAtTime(c.loCut, now, 0.012);
     this.cabHiCut.frequency.setTargetAtTime(c.hiCut, now, 0.012);
-    this.cabWetGain.gain.setTargetAtTime(c.enabled ? 1.0 : 0.0, now, 0.01);
-    this.cabBypassGain.gain.setTargetAtTime(c.enabled ? 0.0 : 0.42, now, 0.01);
+    this._syncCabRouting();
 
     if (c.irId && c.irId !== this.currentIrId) {
       this.setCabinetIr(c.irId).catch(() => {});
@@ -869,19 +818,20 @@ export class GuitarAmpEngine {
       this.irBufferCache.set(irId, predecodedBuffer);
     }
 
-    // Brief micro-ramp prevents any click when swapping IRs live
     const now = this.ctx.currentTime;
-    const isEnabled = this.params?.cab?.enabled ?? true;
-    if (isEnabled) {
+    if (this.cabIrConnected) {
       this.cabWetGain.gain.setTargetAtTime(0.0, now, 0.004);
       setTimeout(() => {
         if (!this.cabConvolver || !this.ctx) return;
         this.cabConvolver.buffer = buf;
-        this.cabWetGain.gain.setTargetAtTime(1.0, this.ctx.currentTime, 0.008);
+        if (this.cabIrConnected) {
+          this.cabWetGain.gain.setTargetAtTime(1.0, this.ctx.currentTime, 0.008);
+        }
       }, 16);
     } else {
       this.cabConvolver.buffer = buf;
     }
+    this._syncCabRouting();
   }
 
   evictIrCache(irId) {
@@ -894,6 +844,15 @@ export class GuitarAmpEngine {
     const now = this.ctx.currentTime;
     const r = this.params.reverb;
 
+    // Physically connect/disconnect 2.5s stereo Spring Reverb Convolver when toggled!
+    if (r.enabled && !this.reverbConnected) {
+      this.cabOutSum.connect(this.reverbPreDelay);
+      this.reverbConnected = true;
+    } else if (!r.enabled && this.reverbConnected) {
+      try { this.cabOutSum.disconnect(this.reverbPreDelay); } catch {}
+      this.reverbConnected = false;
+    }
+
     const mixNorm = r.enabled ? (r.mix / 100) * 0.85 : 0.0;
     const dryNorm = r.enabled ? Math.max(0.75, 1.0 - (r.mix / 100) * 0.25) : 1.0;
     this.reverbWetGain.gain.setTargetAtTime(mixNorm, now, 0.015);
@@ -902,8 +861,7 @@ export class GuitarAmpEngine {
     const toneFreq = 1500 + (r.tone / 100) * 5200;
     this.reverbTone.frequency.setTargetAtTime(toneFreq, now, 0.015);
 
-    // Debounce procedural spring-tank IR rebuild when dragging Decay knob
-    if (this.lastReverbDecay === null || Math.abs(r.decay - this.lastReverbDecay) >= 3) {
+    if (r.enabled && (this.lastReverbDecay === null || Math.abs(r.decay - this.lastReverbDecay) >= 3)) {
       clearTimeout(this.reverbRebuildTimer);
       this.reverbRebuildTimer = setTimeout(() => {
         if (!this.ctx || !this.reverbConvolver) return;
@@ -919,13 +877,20 @@ export class GuitarAmpEngine {
     const now = this.ctx.currentTime;
     const d = this.params.delay;
 
+    if (d.enabled && !this.delayConnected) {
+      this.cabOutSum.connect(this.delaySendGain);
+      this.delayConnected = true;
+    } else if (!d.enabled && this.delayConnected) {
+      try { this.cabOutSum.disconnect(this.delaySendGain); } catch {}
+      this.delayConnected = false;
+    }
+
     const mult = d.division === '1/8' ? 0.5 : d.division === 'd1/8' ? 0.75 : 1.0;
     const delaySec = Math.max(0.035, Math.min(1.4, (d.timeMs * mult) / 1000));
 
     this.delayL.delayTime.setTargetAtTime(delaySec, now, 0.025);
     this.delayR.delayTime.setTargetAtTime(delaySec, now, 0.025);
 
-    // Feedback capped safely at 0.82 to prevent runaway oscillation
     const fb = Math.max(0, Math.min(0.82, (d.feedback / 100) * 0.88));
     this.delayFbGain.gain.setTargetAtTime(d.enabled ? fb : 0.0, now, 0.015);
 
@@ -939,7 +904,11 @@ export class GuitarAmpEngine {
       return {
         running: false,
         sampleRate: 48000,
+        baseLatencyMs: null,
+        outputLatencyMs: null,
         latencyMs: null,
+        renderQuantumSize: 128,
+        ultraLowMode: this.ultraLowMode,
         inputMode: this.inputMode,
         deviceLabel: '',
         channelIndex: this.inputChannelIndex,
@@ -947,13 +916,17 @@ export class GuitarAmpEngine {
         userMuted: this.userMuted,
       };
     }
-    const base = this.ctx.baseLatency || 0;
-    const out = this.ctx.outputLatency || 0;
-    const totalMs = (base + out) > 0 ? Math.round((base + out) * 1000 * 10) / 10 : null;
+    const baseMs = this.ctx.baseLatency ? Math.round(this.ctx.baseLatency * 1000 * 10) / 10 : 0;
+    const outMs = this.ctx.outputLatency ? Math.round(this.ctx.outputLatency * 1000 * 10) / 10 : 0;
+    const totalMs = (baseMs + outMs) > 0 ? Math.round((baseMs + outMs) * 10) / 10 : null;
     return {
       running: this.isRunning,
       sampleRate: this.ctx.sampleRate,
+      baseLatencyMs: baseMs,
+      outputLatencyMs: outMs,
       latencyMs: totalMs,
+      renderQuantumSize: this.ctx.renderQuantumSize || 128,
+      ultraLowMode: this.ultraLowMode,
       inputMode: this.inputMode,
       deviceLabel: this.activeDeviceLabel,
       channelIndex: this.inputChannelIndex,

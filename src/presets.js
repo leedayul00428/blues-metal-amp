@@ -251,7 +251,7 @@ export function loadLiveState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.STATE);
     if (!raw) {
-      return { activeSlot: 0, params: cloneParams(presets[0].params), tuningId: 'standard' };
+      return { activeSlot: 0, params: cloneParams(presets[0].params), tuningId: 'standard', ultraLow: false };
     }
     const parsed = JSON.parse(raw);
     const activeSlot = Number.isInteger(parsed.activeSlot) && parsed.activeSlot >= 0 && parsed.activeSlot < 4
@@ -262,9 +262,10 @@ export function loadLiveState() {
       activeSlot,
       params: mergeWithDefaults(parsed.params, base),
       tuningId: typeof parsed.tuningId === 'string' ? parsed.tuningId : 'standard',
+      ultraLow: Boolean(parsed.ultraLow),
     };
   } catch {
-    return { activeSlot: 0, params: cloneParams(presets[0].params), tuningId: 'standard' };
+    return { activeSlot: 0, params: cloneParams(presets[0].params), tuningId: 'standard', ultraLow: false };
   }
 }
 
