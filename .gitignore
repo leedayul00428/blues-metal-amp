@@ -2,10 +2,12 @@
 android/.gradle/
 android/build/
 android/app/build/
+android/app/.cxx/
 android/local.properties
 android/app/src/main/assets/www/
 android/evoamp-release.jks
 *.apk
+!downloads/*.apk
 *.aab
 *.log
 .DS_Store

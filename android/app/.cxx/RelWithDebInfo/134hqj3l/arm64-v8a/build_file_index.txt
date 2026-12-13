@@ -1,1 +1,0 @@
-/home/antigravity/leedayul00428/blues-metal-amp/android/app/src/main/cpp/CMakeLists.txt
