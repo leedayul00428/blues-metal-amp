@@ -1,0 +1,1465 @@
+/* ==========================================================================
+   EVO AMP // BLUES · METAL — Studio Hardware Touch UI
+   Optimized for Galaxy Tab Landscape One-Screen (Android Chrome PWA)
+   ========================================================================== */
+
+:root {
+  /* Core Studio Anodized Surfaces */
+  --bg-chassis: #0e1013;
+  --bg-panel: #16191e;
+  --bg-panel-elevated: #1c2027;
+  --bg-recessed: #0b0d10;
+  --bg-control: #222730;
+  --bg-control-hover: #2a303b;
+
+  /* Hardware Borders & Etching */
+  --border-subtle: rgba(255, 255, 255, 0.075);
+  --border-mid: rgba(255, 255, 255, 0.13);
+  --border-strong: rgba(255, 255, 255, 0.22);
+
+  /* Typography */
+  --text-primary: #eef1f5;
+  --text-secondary: #9aa3b2;
+  --text-muted: #687182;
+
+  /* Hardware Channel & Stomp Accents (Zero Purple!) */
+  --accent-blues: #e89c31;
+  --accent-blues-soft: rgba(232, 156, 49, 0.16);
+  --accent-metal: #e0463c;
+  --accent-metal-soft: rgba(224, 70, 60, 0.16);
+  --accent-ts: #3db371;
+  --accent-ts-soft: rgba(61, 179, 113, 0.16);
+  --accent-reverb: #d49752;
+  --accent-delay: #4ea1d3;
+  --accent-gate: #c8d1de;
+  --accent-ok: #38c976;
+  --accent-warn: #f0ad4e;
+  --accent-danger: #ef4444;
+
+  /* Active Channel Accent (swapped dynamically by data-channel="blues|metal") */
+  --channel-accent: var(--accent-blues);
+  --channel-accent-soft: var(--accent-blues-soft);
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+
+  --font-sans: 'Space Grotesk', 'Pretendard', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+[data-channel='metal'] {
+  --channel-accent: var(--accent-metal);
+  --channel-accent-soft: var(--accent-metal-soft);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100dvh;
+  background-color: var(--bg-chassis);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+
+/* ==========================================================================
+   Main One-Screen Landscape App Shell
+   ========================================================================== */
+.app-shell {
+  display: grid;
+  grid-template-rows: auto auto 1fr;
+  width: 100%;
+  height: 100dvh;
+  padding: 8px 10px 10px;
+  gap: 8px;
+  background:
+    radial-gradient(ellipse 80% 55% at 50% 0%, rgba(255, 255, 255, 0.032), transparent 70%),
+    linear-gradient(180deg, #121519 0%, #0d0f12 100%);
+}
+
+/* ==========================================================================
+   Row 1: Top Utility & Audio I/O Bar
+   ========================================================================== */
+.top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: linear-gradient(180deg, #1a1e25 0%, #14171c 100%);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 4px 12px rgba(0, 0, 0, 0.35);
+  min-height: 48px;
+}
+
+.top-group {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+/* Power Button */
+.btn-power {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-mid);
+  background: linear-gradient(180deg, #242933 0%, #191d24 100%);
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  white-space: nowrap;
+}
+
+.btn-power .led {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #464e5c;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.6);
+  transition: all 0.18s ease;
+}
+
+.btn-power.is-on {
+  color: #fff;
+  background: linear-gradient(180deg, #27322c 0%, #1b241f 100%);
+  border-color: rgba(56, 201, 118, 0.45);
+}
+
+.btn-power.is-on .led {
+  background: var(--accent-ok);
+  box-shadow: 0 0 8px rgba(56, 201, 118, 0.85);
+}
+
+.brand-block {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.1;
+  padding-right: 4px;
+}
+
+.brand-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.brand-sub {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+/* Segmented Input Source Switch */
+.segmented {
+  display: inline-flex;
+  align-items: center;
+  background: var(--bg-recessed);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.seg-btn {
+  height: 28px;
+  padding: 0 9px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  transition: all 0.14s ease;
+  white-space: nowrap;
+}
+
+.seg-btn:hover {
+  color: var(--text-primary);
+}
+
+.seg-btn.is-active {
+  background: #272d38;
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+.seg-btn.is-active[data-source='di-blues'] {
+  color: var(--accent-blues);
+}
+
+.seg-btn.is-active[data-source='di-metal'] {
+  color: var(--accent-metal);
+}
+
+/* Device Select & Channel Pill */
+.device-select {
+  height: 32px;
+  max-width: 158px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-recessed);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  outline: none;
+  text-overflow: ellipsis;
+}
+
+.ch-badge-btn {
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-recessed);
+  color: var(--accent-blues);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* Live Compact Input/Output Meters */
+.meters-rack {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 9px;
+  background: var(--bg-recessed);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  height: 34px;
+}
+
+.meter-col {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 58px;
+}
+
+.meter-head {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--text-muted);
+  letter-spacing: 0.04em;
+}
+
+.meter-bar-bg {
+  position: relative;
+  height: 5px;
+  border-radius: 3px;
+  background: #1d2129;
+  overflow: hidden;
+}
+
+.meter-bar-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #38c976 0%, #e8b731 76%, #ef4444 96%);
+  transition: width 0.05s linear;
+}
+
+.meter-stereo {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.meter-stereo .meter-bar-bg {
+  height: 3.5px;
+}
+
+.lim-pill {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: #1c2026;
+  color: var(--text-muted);
+  border: 1px solid var(--border-subtle);
+  letter-spacing: 0.05em;
+  transition: all 0.08s ease;
+}
+
+.lim-pill.is-limiting {
+  background: rgba(239, 68, 68, 0.25);
+  color: #ff7a7a;
+  border-color: rgba(239, 68, 68, 0.55);
+}
+
+/* Utility Top Buttons */
+.btn-util {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: linear-gradient(180deg, #21262f 0%, #171b22 100%);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+
+.btn-util:hover {
+  background: linear-gradient(180deg, #282e39 0%, #1d222b 100%);
+}
+
+.btn-util.is-active {
+  border-color: rgba(232, 156, 49, 0.55);
+  color: var(--accent-blues);
+}
+
+.btn-tuner-mini {
+  min-width: 82px;
+  justify-content: space-between;
+}
+
+.mini-note {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 12px;
+  color: var(--text-muted);
+  min-width: 24px;
+  text-align: right;
+}
+
+.mini-note.in-tune {
+  color: var(--accent-ok);
+}
+
+.btn-mute {
+  color: var(--text-secondary);
+}
+
+.btn-mute.is-muted {
+  background: linear-gradient(180deg, #632222 0%, #421515 100%);
+  border-color: rgba(239, 68, 68, 0.65);
+  color: #ffd5d5;
+}
+
+/* ==========================================================================
+   Safety Mute Alert Banner (USB Disconnect Protection)
+   ========================================================================== */
+.safety-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  background: linear-gradient(90deg, #4b1414 0%, #681c1c 100%);
+  border: 1px solid rgba(255, 110, 110, 0.5);
+  border-radius: var(--radius-md);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.safety-banner[hidden] {
+  display: none;
+}
+
+.btn-safety-clear {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* ==========================================================================
+   Row 2: 4-Slot One-Touch Preset Bar
+   ========================================================================== */
+.preset-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.preset-slots {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 7px;
+  flex: 1;
+}
+
+.preset-btn {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 42px;
+  padding: 0 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: linear-gradient(180deg, #1b1f26 0%, #14171c 100%);
+  color: var(--text-secondary);
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.15s ease;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  min-width: 0;
+}
+
+.preset-btn:hover {
+  background: linear-gradient(180deg, #222730 0%, #191d24 100%);
+  color: var(--text-primary);
+}
+
+.preset-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--bg-recessed);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.preset-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.preset-name {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.preset-sub {
+  font-size: 10px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.preset-btn.is-active[data-accent='blues'] {
+  background: linear-gradient(180deg, #2a2319 0%, #1c1711 100%);
+  border-color: rgba(232, 156, 49, 0.55);
+  box-shadow: inset 0 1px 0 rgba(247, 186, 84, 0.16);
+}
+
+.preset-btn.is-active[data-accent='blues'] .preset-num {
+  background: var(--accent-blues);
+  color: #12100d;
+}
+
+.preset-btn.is-active[data-accent='metal'] {
+  background: linear-gradient(180deg, #2c1a1a 0%, #1d1212 100%);
+  border-color: rgba(224, 70, 60, 0.55);
+  box-shadow: inset 0 1px 0 rgba(240, 86, 78, 0.16);
+}
+
+.preset-btn.is-active[data-accent='metal'] .preset-num {
+  background: var(--accent-metal);
+  color: #fff;
+}
+
+.preset-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn-preset-act {
+  height: 42px;
+  padding: 0 11px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: linear-gradient(180deg, #1d222a 0%, #15181e 100%);
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+
+.btn-preset-act:hover {
+  color: var(--text-primary);
+  border-color: var(--border-mid);
+}
+
+.btn-preset-act.is-saved {
+  color: var(--accent-ok);
+  border-color: rgba(56, 201, 118, 0.5);
+}
+
+/* ==========================================================================
+   Row 3: Main Rig Stage (Amp Head + Cab IR Top, 4-Stomp Pedalboard Bottom)
+   ========================================================================== */
+.rig-stage {
+  display: grid;
+  grid-template-rows: 1.12fr 0.96fr;
+  gap: 8px;
+  min-height: 0;
+}
+
+/* Top Tier: Amp Head + Cabinet Bay */
+.upper-tier {
+  display: grid;
+  grid-template-columns: 1.95fr 1fr;
+  gap: 8px;
+  min-height: 0;
+}
+
+/* Amp Head Faceplate */
+.amp-head {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 12px 16px 14px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-mid);
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.012) 0px,
+      rgba(255, 255, 255, 0.012) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    radial-gradient(ellipse 65% 80% at 15% 0%, var(--channel-accent-soft), transparent 70%),
+    linear-gradient(180deg, #21252d 0%, #161920 55%, #12151a 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    inset 0 -2px 6px rgba(0, 0, 0, 0.5),
+    0 8px 20px rgba(0, 0, 0, 0.4);
+  min-height: 0;
+}
+
+.amp-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.amp-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.jewel-lamp {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #fff5d6 0%, var(--channel-accent) 55%, #5c2a08 100%);
+  box-shadow: 0 0 12px var(--channel-accent), inset 0 0 2px rgba(255, 255, 255, 0.7);
+  transition: all 0.2s ease;
+}
+
+[data-channel='metal'] .jewel-lamp {
+  background: radial-gradient(circle at 35% 35%, #ffd6d6 0%, var(--accent-metal) 55%, #5a0f0c 100%);
+}
+
+.amp-model-name {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-primary);
+}
+
+.amp-tech-badge {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
+  letter-spacing: 0.05em;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--border-subtle);
+}
+
+/* Channel Switch (BLUES / METAL) */
+.channel-switch {
+  display: inline-flex;
+  background: var(--bg-recessed);
+  border: 1px solid var(--border-mid);
+  border-radius: 8px;
+  padding: 3px;
+  gap: 3px;
+}
+
+.ch-btn {
+  height: 30px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.ch-btn.is-active[data-ch='blues'] {
+  background: linear-gradient(180deg, #e89c31 0%, #c67c19 100%);
+  color: #161108;
+  box-shadow: 0 2px 8px rgba(232, 156, 49, 0.35);
+}
+
+.ch-btn.is-active[data-ch='metal'] {
+  background: linear-gradient(180deg, #e0463c 0%, #b82921 100%);
+  color: #fff;
+  box-shadow: 0 2px 8px rgba(224, 70, 60, 0.4);
+}
+
+.amp-knobs-row {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  align-items: center;
+  justify-items: center;
+  gap: 8px;
+  flex: 1;
+  padding-top: 4px;
+}
+
+/* Cabinet IR & Lo/Hi-Cut Bay */
+.cab-bay {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-subtle);
+  background: linear-gradient(180deg, #1a1e24 0%, #13161b 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 6px 16px rgba(0, 0, 0, 0.35);
+  min-height: 0;
+}
+
+.module-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.module-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.module-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #404854;
+  flex-shrink: 0;
+  transition: all 0.16s ease;
+}
+
+.module-title {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.cab-controls-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 6px;
+}
+
+.ir-select {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border-mid);
+  background: var(--bg-recessed);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  outline: none;
+}
+
+.btn-ir-act {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border-mid);
+  background: var(--bg-control);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn-ir-act:hover {
+  background: var(--bg-control-hover);
+}
+
+.btn-ir-del {
+  padding: 0 9px;
+  color: #f08282;
+}
+
+.btn-ir-del[hidden] {
+  display: none;
+}
+
+.cab-knobs-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  justify-items: center;
+  gap: 6px;
+  flex: 1;
+}
+
+/* ==========================================================================
+   Bottom Tier: 4-Module Stompbox Pedalboard
+   ========================================================================== */
+.pedal-tier {
+  display: grid;
+  grid-template-columns: 0.9fr 1.05fr 1.05fr 1.25fr;
+  gap: 8px;
+  min-height: 0;
+}
+
+.pedal-module {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 10px 12px 10px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-subtle);
+  background: linear-gradient(180deg, #191d24 0%, #12151a 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 6px 16px rgba(0, 0, 0, 0.35);
+  min-height: 0;
+  overflow: hidden;
+  transition: opacity 0.16s ease, border-color 0.16s ease;
+}
+
+/* Subtle metallic top stripe identifying pedal family without loud glowing borders */
+.pedal-module::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: var(--pedal-accent, #505868);
+  opacity: 0.32;
+  transition: opacity 0.18s ease;
+}
+
+.pedal-module.is-engaged::before {
+  opacity: 0.92;
+}
+
+.pedal-module.is-bypassed .pedal-body {
+  opacity: 0.56;
+}
+
+.pedal-gate { --pedal-accent: var(--accent-gate); }
+.pedal-ts808 { --pedal-accent: var(--accent-ts); }
+.pedal-reverb { --pedal-accent: var(--accent-reverb); }
+.pedal-delay { --pedal-accent: var(--accent-delay); }
+
+.pedal-module.is-engaged .module-dot {
+  background: var(--pedal-accent);
+  box-shadow: 0 0 8px var(--pedal-accent);
+}
+
+/* Stomp Toggle Pill */
+.stomp-toggle {
+  height: 26px;
+  min-width: 48px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-mid);
+  background: var(--bg-recessed);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.stomp-toggle.is-on {
+  background: rgba(255, 255, 255, 0.09);
+  color: #fff;
+  border-color: var(--border-strong);
+}
+
+.pedal-body {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  gap: 4px;
+  flex: 1;
+  transition: opacity 0.16s ease;
+}
+
+/* Gate Status LED Badge */
+.gate-status-pill {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--bg-recessed);
+  color: var(--text-muted);
+  border: 1px solid var(--border-subtle);
+}
+
+.gate-status-pill.is-closed {
+  color: #f0ad4e;
+  border-color: rgba(240, 173, 78, 0.45);
+}
+
+.gate-status-pill.is-open {
+  color: var(--accent-ok);
+  border-color: rgba(56, 201, 118, 0.45);
+}
+
+/* Delay Tap Tempo + Subdivision Strip */
+.delay-layout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex: 1;
+}
+
+.delay-knobs {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  flex: 1;
+  gap: 2px;
+}
+
+.tap-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding-left: 6px;
+  border-left: 1px solid var(--border-subtle);
+}
+
+.btn-tap {
+  width: 64px;
+  height: 44px;
+  border-radius: 9px;
+  border: 1px solid rgba(78, 161, 211, 0.45);
+  background: linear-gradient(180deg, #21303d 0%, #15202a 100%);
+  color: #d8effc;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.15;
+  transition: transform 0.08s ease, background 0.1s ease;
+}
+
+.btn-tap:active,
+.btn-tap.is-flash {
+  transform: scale(0.95);
+  background: linear-gradient(180deg, #32546e 0%, #20394d 100%);
+}
+
+.tap-bpm {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--accent-delay);
+}
+
+.div-btn {
+  width: 64px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-recessed);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* ==========================================================================
+   Vertical-Drag Rotary Knobs
+   ========================================================================== */
+.knob-control {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  touch-action: none;
+}
+
+.knob-dial {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: ns-resize;
+  touch-action: none;
+  outline: none;
+  border-radius: 50%;
+}
+
+.knob-dial:focus-visible {
+  box-shadow: 0 0 0 2px var(--channel-accent);
+}
+
+.knob-lg .knob-dial {
+  width: 74px;
+  height: 74px;
+}
+
+.knob-md .knob-dial {
+  width: 60px;
+  height: 60px;
+}
+
+.knob-sm .knob-dial {
+  width: 54px;
+  height: 54px;
+}
+
+.knob-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.knob-track {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.1);
+  stroke-width: 3.4;
+  stroke-linecap: round;
+}
+
+.knob-arc {
+  fill: none;
+  stroke: var(--knob-accent, var(--channel-accent));
+  stroke-width: 3.6;
+  stroke-linecap: round;
+}
+
+.pedal-gate { --knob-accent: var(--accent-gate); }
+.pedal-ts808 { --knob-accent: var(--accent-ts); }
+.pedal-reverb { --knob-accent: var(--accent-reverb); }
+.pedal-delay { --knob-accent: var(--accent-delay); }
+.cab-bay { --knob-accent: #b8c2d1; }
+
+.knob-cap {
+  position: relative;
+  width: 66%;
+  height: 66%;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 32% 28%, #414855 0%, #232730 58%, #171a21 100%);
+  border: 2px solid #9aa4b4;
+  box-shadow:
+    0 4px 10px rgba(0, 0, 0, 0.65),
+    inset 0 1px 2px rgba(255, 255, 255, 0.2);
+  pointer-events: none;
+  transition: border-color 0.12s ease;
+}
+
+.knob-dial.is-dragging .knob-cap {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.1), 0 4px 12px rgba(0, 0, 0, 0.75);
+}
+
+.knob-pointer {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  width: 3px;
+  height: 38%;
+  transform: translateX(-50%);
+  border-radius: 2px;
+  background: var(--knob-accent, var(--channel-accent));
+}
+
+.knob-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.15;
+}
+
+.knob-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.knob-value {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-primary);
+}
+
+/* ==========================================================================
+   Modals (Chromatic YIN Tuner & EVO 4 Setup Guide)
+   ========================================================================== */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(6, 8, 11, 0.78);
+  backdrop-filter: blur(6px);
+}
+
+.modal-backdrop[hidden] {
+  display: none;
+}
+
+.modal-card {
+  width: 100%;
+  max-width: 680px;
+  max-height: 90dvh;
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  border: 1px solid var(--border-mid);
+  background: linear-gradient(180deg, #1b1f27 0%, #12151a 100%);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+  overflow: hidden;
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.modal-header h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.btn-close {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-control);
+  color: var(--text-primary);
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.modal-body {
+  padding: 16px 18px 20px;
+  overflow-y: auto;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* Chromatic Tuner Display */
+.tuner-card {
+  max-width: 580px;
+}
+
+.tuner-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.tuner-readout {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 14px 16px 18px;
+  border-radius: 12px;
+  background: var(--bg-recessed);
+  border: 1px solid var(--border-subtle);
+  margin-bottom: 14px;
+}
+
+.tuner-note-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.tuner-note {
+  font-family: var(--font-mono);
+  font-size: 62px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--text-primary);
+  min-width: 90px;
+  text-align: center;
+  transition: color 0.1s ease;
+}
+
+.tuner-note.in-tune {
+  color: var(--accent-ok);
+  text-shadow: 0 0 20px rgba(56, 201, 118, 0.45);
+}
+
+.tuner-hz-cents {
+  display: flex;
+  gap: 16px;
+  margin-top: 6px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.tuner-scale {
+  position: relative;
+  width: 100%;
+  height: 28px;
+  margin-top: 16px;
+  border-radius: 8px;
+  background: #171b22;
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+}
+
+.tuner-center-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 14px;
+  transform: translateX(-50%);
+  background: rgba(56, 201, 118, 0.22);
+  border-left: 1px solid rgba(56, 201, 118, 0.5);
+  border-right: 1px solid rgba(56, 201, 118, 0.5);
+}
+
+.tuner-needle {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 50%;
+  width: 6px;
+  border-radius: 3px;
+  transform: translateX(-50%);
+  background: var(--accent-blues);
+  transition: left 0.05s linear, background-color 0.1s ease;
+}
+
+.tuner-needle.in-tune {
+  background: var(--accent-ok);
+  box-shadow: 0 0 10px var(--accent-ok);
+}
+
+.tuner-scale-labels {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  margin-top: 5px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.tuner-strings {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 7px;
+}
+
+.string-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 4px;
+  border-radius: 9px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-recessed);
+  transition: all 0.14s ease;
+}
+
+.string-pill .s-num {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.string-pill .s-note {
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.string-pill.is-closest {
+  border-color: var(--accent-blues);
+  background: rgba(232, 156, 49, 0.12);
+}
+
+.string-pill.is-locked {
+  border-color: var(--accent-ok);
+  background: rgba(56, 201, 118, 0.18);
+}
+
+.string-pill.is-locked .s-note {
+  color: var(--accent-ok);
+}
+
+/* EVO 4 Setup Guide Content */
+.guide-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guide-step {
+  display: flex;
+  gap: 12px;
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: var(--bg-recessed);
+  border: 1px solid var(--border-subtle);
+}
+
+.guide-num {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--accent-blues-soft);
+  color: var(--accent-blues);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.guide-step strong {
+  display: block;
+  font-size: 13px;
+  margin-bottom: 3px;
+  color: var(--text-primary);
+}
+
+.guide-step p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.guide-warn {
+  margin-top: 12px;
+  padding: 10px 13px;
+  border-radius: 10px;
+  background: rgba(224, 70, 60, 0.12);
+  border: 1px solid rgba(224, 70, 60, 0.35);
+  font-size: 12px;
+  line-height: 1.5;
+  color: #ffc5c2;
+}
+
+/* Toast Notification */
+.toast {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%) translateY(16px);
+  z-index: 80;
+  padding: 9px 16px;
+  border-radius: 10px;
+  background: #232832;
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.toast.is-visible {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* ==========================================================================
+   Responsive Adjustments for Compact Landscape & Narrow Portrait Screens
+   ========================================================================== */
+@media (max-height: 660px) and (min-width: 820px) {
+  .app-shell {
+    padding: 5px 8px 6px;
+    gap: 6px;
+  }
+  .top-bar {
+    min-height: 42px;
+    padding: 4px 8px;
+  }
+  .preset-btn,
+  .btn-preset-act {
+    height: 36px;
+  }
+  .amp-head {
+    padding: 8px 12px 10px;
+  }
+  .cab-bay,
+  .pedal-module {
+    padding: 8px 10px;
+  }
+  .knob-lg .knob-dial { width: 62px; height: 62px; }
+  .knob-md .knob-dial { width: 52px; height: 52px; }
+  .knob-sm .knob-dial { width: 48px; height: 48px; }
+}
+
+@media (max-width: 1080px) {
+  .brand-sub,
+  .preset-sub {
+    display: none;
+  }
+  .device-select {
+    max-width: 118px;
+  }
+}
+
+/* Graceful scroll fallback only on narrow portrait phones */
+@media (max-width: 860px) {
+  html,
+  body {
+    height: auto;
+    overflow-y: auto;
+  }
+  .app-shell {
+    height: auto;
+    min-height: 100dvh;
+    grid-template-rows: auto auto auto;
+  }
+  .top-bar {
+    flex-wrap: wrap;
+  }
+  .preset-bar {
+    flex-wrap: wrap;
+  }
+  .preset-slots {
+    grid-template-columns: repeat(2, 1fr);
+    width: 100%;
+  }
+  .rig-stage {
+    grid-template-rows: auto auto;
+  }
+  .upper-tier {
+    grid-template-columns: 1fr;
+  }
+  .amp-knobs-row {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .pedal-tier {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}

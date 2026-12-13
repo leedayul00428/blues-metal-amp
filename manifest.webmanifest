@@ -1,0 +1,33 @@
+{
+  "name": "EVO AMP — Blues & Metal Guitar Amp",
+  "short_name": "EVO AMP",
+  "description": "Personal Blues & Metal Electric Guitar Amp Simulator PWA for Galaxy Tab (Android Chrome) + Audient EVO 4 (USB-C)",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#0e1013",
+  "theme_color": "#0e1013",
+  "lang": "ko",
+  "categories": ["music", "utilities"],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

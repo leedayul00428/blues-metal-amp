@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="ko" data-channel="blues">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>EVO AMP — Blues &amp; Metal Guitar Amp Simulator PWA</title>
+  <meta name="description" content="갤럭시 탭(Android Chrome) + Audient EVO 4(USB-C) 전용 블루스·메탈 일렉기타 앰프 시뮬레이터 오프라인 PWA. 4x 오버샘플링 2채널 앰프, AudioWorklet 노이즈 게이트, TS-808, 캐비닛 IR, 스프링 리버브, 스테레오 딜레이, YIN 크로매틱 튜너." />
+  <meta name="theme-color" content="#0e1013" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icons/favicon.svg" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Row 1: Top Audio I/O, Meters, Tuner, Guide & Safety Controls -->
+    <header class="top-bar">
+      <div class="top-group">
+        <button id="btn-power" class="btn-power" type="button" aria-pressed="false">
+          <span class="led" aria-hidden="true"></span>
+          <span id="power-label">STANDBY</span>
+        </button>
+
+        <div class="brand-block">
+          <h1 class="brand-title">EVO AMP</h1>
+          <span id="engine-meta" class="brand-sub">48kHz · 4x OS · READY</span>
+        </div>
+
+        <div class="segmented" role="group" aria-label="오디오 입력 소스">
+          <button id="src-live" class="seg-btn is-active" type="button" data-source="live">EVO 4</button>
+          <button id="src-di-blues" class="seg-btn" type="button" data-source="di-blues">DI BLUES</button>
+          <button id="src-di-metal" class="seg-btn" type="button" data-source="di-metal">DI METAL D</button>
+        </div>
+
+        <select id="device-select" class="device-select" aria-label="오디오 입력 장치 선택">
+          <option value="">EVO 4 / 기본 입력</option>
+        </select>
+
+        <button id="btn-channel-select" class="ch-badge-btn" type="button" title="입력 채널 전환 (EVO 4 전면 JFET = Ch 1 Left)">
+          CH 1 JFET
+        </button>
+      </div>
+
+      <div class="top-group">
+        <div class="meters-rack" aria-label="입출력 레벨 미터">
+          <div class="meter-col">
+            <div class="meter-head">
+              <span>IN</span>
+              <span id="meter-in-db">-∞</span>
+            </div>
+            <div class="meter-bar-bg">
+              <div id="meter-in-fill" class="meter-bar-fill"></div>
+            </div>
+          </div>
+
+          <div class="meter-col">
+            <div class="meter-head">
+              <span>OUT L/R</span>
+              <span id="meter-out-db">-∞</span>
+            </div>
+            <div class="meter-stereo">
+              <div class="meter-bar-bg">
+                <div id="meter-out-l" class="meter-bar-fill"></div>
+              </div>
+              <div class="meter-bar-bg">
+                <div id="meter-out-r" class="meter-bar-fill"></div>
+              </div>
+            </div>
+          </div>
+
+          <span id="lim-indicator" class="lim-pill" title="출력 브릭월 리미터 (-0.3 dBFS)">LIM</span>
+        </div>
+
+        <button id="btn-tuner" class="btn-util btn-tuner-mini" type="button" title="YIN 크로매틱 튜너 열기">
+          <span>TUNER</span>
+          <span id="mini-tuner-note" class="mini-note">--</span>
+        </button>
+
+        <button id="btn-wakelock" class="btn-util is-active" type="button" aria-pressed="true" title="연주 중 화면 꺼짐 방지 (Screen Wake Lock)">
+          WAKE
+        </button>
+
+        <button id="btn-guide" class="btn-util" type="button" title="Audient EVO 4 + 갤럭시 탭 세팅 가이드">
+          EVO 4 GUIDE
+        </button>
+
+        <button id="btn-mute" class="btn-util btn-mute" type="button" aria-pressed="false" title="즉시 출력 음소거">
+          MUTE
+        </button>
+      </div>
+    </header>
+
+    <!-- Safety Auto-Mute Banner (Shown on USB Disconnect) -->
+    <div id="safety-banner" class="safety-banner" role="alert" hidden>
+      <span id="safety-banner-text">USB 오디오 인터페이스 연결 해제 감지 — 하울링 방지를 위해 자동 음소거되었습니다.</span>
+      <button id="btn-safety-clear" class="btn-safety-clear" type="button">다시 연결 / 음소거 해제</button>
+    </div>
+
+    <!-- Row 2: 4 One-Touch Preset Slots -->
+    <nav class="preset-bar" aria-label="프리셋 슬롯">
+      <div class="preset-slots" id="preset-slots">
+        <button id="preset-slot-0" class="preset-btn is-active" type="button" data-slot="0" data-accent="blues">
+          <span class="preset-num">1</span>
+          <span class="preset-info">
+            <span class="preset-name">Blues Clean</span>
+            <span class="preset-sub">1x12 Open · Warm Chime</span>
+          </span>
+        </button>
+        <button id="preset-slot-1" class="preset-btn" type="button" data-slot="1" data-accent="blues">
+          <span class="preset-num">2</span>
+          <span class="preset-info">
+            <span class="preset-name">Blues Lead</span>
+            <span class="preset-sub">TS-808 · Singing Sustain</span>
+          </span>
+        </button>
+        <button id="preset-slot-2" class="preset-btn" type="button" data-slot="2" data-accent="metal">
+          <span class="preset-num">3</span>
+          <span class="preset-info">
+            <span class="preset-name">Metal Rhythm</span>
+            <span class="preset-sub">4x12 V30 · Tight Chug</span>
+          </span>
+        </button>
+        <button id="preset-slot-3" class="preset-btn" type="button" data-slot="3" data-accent="metal">
+          <span class="preset-num">4</span>
+          <span class="preset-info">
+            <span class="preset-name">Metal Solo</span>
+            <span class="preset-sub">Liquid Lead · Stereo Delay</span>
+          </span>
+        </button>
+      </div>
+
+      <div class="preset-actions">
+        <button id="btn-save-preset" class="btn-preset-act" type="button" title="현재 톤을 선택된 슬롯에 저장">SAVE SLOT</button>
+        <button id="btn-reset-presets" class="btn-preset-act" type="button" title="프리셋 공장 초기화">RESET</button>
+      </div>
+    </nav>
+
+    <!-- Row 3: Main Rig Stage -->
+    <main class="rig-stage">
+      <!-- Upper Tier: 2-Channel 4x Oversampling Amp Head + Cabinet IR Bay -->
+      <div class="upper-tier">
+        <section class="amp-head" aria-label="2채널 4x 오버샘플링 앰프 헤드">
+          <div class="amp-header">
+            <div class="amp-brand">
+              <span class="jewel-lamp" aria-hidden="true"></span>
+              <span class="amp-model-name">DUAL IRON 50</span>
+              <span class="amp-tech-badge">4x OVERSAMPLED TUBE DSP</span>
+            </div>
+
+            <div class="channel-switch" role="group" aria-label="앰프 채널 선택">
+              <button id="btn-ch-blues" class="ch-btn is-active" type="button" data-ch="blues">BLUES</button>
+              <button id="btn-ch-metal" class="ch-btn" type="button" data-ch="metal">METAL</button>
+            </div>
+          </div>
+
+          <div class="amp-knobs-row">
+            <div id="mount-amp-gain"></div>
+            <div id="mount-amp-bass"></div>
+            <div id="mount-amp-mid"></div>
+            <div id="mount-amp-treble"></div>
+            <div id="mount-amp-presence"></div>
+            <div id="mount-amp-master"></div>
+          </div>
+        </section>
+
+        <section class="cab-bay" aria-label="캐비닛 IR 컨볼버">
+          <div class="module-head">
+            <div class="module-title-wrap">
+              <span id="cab-dot" class="module-dot" style="background: #b8c2d1; box-shadow: 0 0 6px rgba(184,194,209,0.7);"></span>
+              <h2 class="module-title">CABINET IR</h2>
+            </div>
+            <button id="btn-cab-toggle" class="stomp-toggle is-on" type="button" aria-pressed="true">ON</button>
+          </div>
+
+          <div class="cab-controls-row">
+            <select id="ir-select" class="ir-select" aria-label="캐비닛 IR 선택"></select>
+            <button id="btn-ir-upload" class="btn-ir-act" type="button" title="커스텀 .wav IR 업로드 (IndexedDB 저장)">+ .WAV</button>
+            <button id="btn-ir-delete" class="btn-ir-act btn-ir-del" type="button" title="선택된 커스텀 IR 삭제" hidden>DEL</button>
+            <input id="ir-file-input" type="file" accept=".wav,audio/wav,audio/x-wav" hidden />
+          </div>
+
+          <div class="cab-knobs-row">
+            <div id="mount-cab-locut"></div>
+            <div id="mount-cab-hicut"></div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Lower Tier: 4 Stompbox Pedalboard Modules -->
+      <div class="pedal-tier">
+        <!-- 1. Noise Gate -->
+        <section id="mod-gate" class="pedal-module pedal-gate is-bypassed" aria-label="노이즈 게이트">
+          <div class="module-head">
+            <div class="module-title-wrap">
+              <span class="module-dot"></span>
+              <h2 class="module-title">NOISE GATE</h2>
+              <span id="gate-status-pill" class="gate-status-pill">BYP</span>
+            </div>
+            <button id="btn-gate-toggle" class="stomp-toggle" type="button" aria-pressed="false">OFF</button>
+          </div>
+          <div class="pedal-body">
+            <div id="mount-gate-thresh"></div>
+            <div id="mount-gate-release"></div>
+          </div>
+        </section>
+
+        <!-- 2. TS-808 Overdrive / Booster -->
+        <section id="mod-ts808" class="pedal-module pedal-ts808 is-bypassed" aria-label="TS-808 오버드라이브 부스터">
+          <div class="module-head">
+            <div class="module-title-wrap">
+              <span class="module-dot"></span>
+              <h2 class="module-title">TS-808 OD</h2>
+            </div>
+            <button id="btn-ts-toggle" class="stomp-toggle" type="button" aria-pressed="false">OFF</button>
+          </div>
+          <div class="pedal-body">
+            <div id="mount-ts-drive"></div>
+            <div id="mount-ts-tone"></div>
+            <div id="mount-ts-level"></div>
+          </div>
+        </section>
+
+        <!-- 3. Spring Reverb -->
+        <section id="mod-reverb" class="pedal-module pedal-reverb is-engaged" aria-label="스프링 리버브">
+          <div class="module-head">
+            <div class="module-title-wrap">
+              <span class="module-dot"></span>
+              <h2 class="module-title">SPRING REV</h2>
+            </div>
+            <button id="btn-rev-toggle" class="stomp-toggle is-on" type="button" aria-pressed="true">ON</button>
+          </div>
+          <div class="pedal-body">
+            <div id="mount-rev-mix"></div>
+            <div id="mount-rev-decay"></div>
+            <div id="mount-rev-tone"></div>
+          </div>
+        </section>
+
+        <!-- 4. Stereo Solo Delay + Tap Tempo -->
+        <section id="mod-delay" class="pedal-module pedal-delay is-bypassed" aria-label="스테레오 솔로 딜레이">
+          <div class="module-head">
+            <div class="module-title-wrap">
+              <span class="module-dot"></span>
+              <h2 class="module-title">STEREO DELAY</h2>
+            </div>
+            <button id="btn-del-toggle" class="stomp-toggle" type="button" aria-pressed="false">OFF</button>
+          </div>
+          <div class="pedal-body delay-layout">
+            <div class="delay-knobs">
+              <div id="mount-del-time"></div>
+              <div id="mount-del-fdbk"></div>
+              <div id="mount-del-mix"></div>
+            </div>
+            <div class="tap-col">
+              <button id="btn-tap-tempo" class="btn-tap" type="button">
+                <span>TAP</span>
+                <span id="tap-bpm-label" class="tap-bpm">158 BPM</span>
+              </button>
+              <button id="btn-delay-div" class="div-btn" type="button" title="딜레이 박자 분할 전환 (1/4, 1/8, 점8분)">1/4</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- Chromatic YIN Tuner Modal -->
+  <div id="modal-tuner" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="tuner-modal-title" hidden>
+    <div class="modal-card tuner-card">
+      <div class="modal-header">
+        <h2 id="tuner-modal-title">CHROMATIC YIN TUNER (A4 = 440Hz)</h2>
+        <button id="btn-close-tuner" class="btn-close" type="button" aria-label="튜너 닫기">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="tuner-top-row">
+          <div class="segmented" id="tuning-mode-group" role="group" aria-label="기타 튜닝 모드">
+            <button class="seg-btn is-active" type="button" data-tuning="standard">Standard</button>
+            <button class="seg-btn" type="button" data-tuning="eb">Eb</button>
+            <button class="seg-btn" type="button" data-tuning="dropD">Drop D</button>
+            <button class="seg-btn" type="button" data-tuning="dropC">Drop C</button>
+          </div>
+
+          <button id="btn-tuner-mute" class="btn-util" type="button" aria-pressed="false">
+            SILENT TUNE
+          </button>
+        </div>
+
+        <div class="tuner-readout">
+          <div class="tuner-note-row">
+            <span id="tuner-note-display" class="tuner-note">--</span>
+          </div>
+          <div class="tuner-hz-cents">
+            <span id="tuner-hz-display">0.0 Hz</span>
+            <span id="tuner-cents-display">0.0 ¢</span>
+          </div>
+          <div class="tuner-scale" aria-hidden="true">
+            <div class="tuner-center-zone"></div>
+            <div id="tuner-needle" class="tuner-needle"></div>
+          </div>
+          <div class="tuner-scale-labels">
+            <span>-50¢ FLAT</span>
+            <span>IN TUNE</span>
+            <span>SHARP +50¢</span>
+          </div>
+        </div>
+
+        <div id="tuner-strings" class="tuner-strings" aria-label="목표 기타 현"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Audient EVO 4 + Galaxy Tab Setup Guide Modal -->
+  <div id="modal-guide" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="guide-modal-title" hidden>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="guide-modal-title">Audient EVO 4 + 갤럭시 탭 세팅 가이드</h2>
+        <button id="btn-close-guide" class="btn-close" type="button" aria-label="가이드 닫기">&times;</button>
+      </div>
+      <div class="modal-body">
+        <ol class="guide-list">
+          <li class="guide-step">
+            <span class="guide-num">1</span>
+            <div>
+              <strong>USB-C 연결 (전원 안정화)</strong>
+              <p>갤럭시 탭 USB-C 포트와 EVO 4 후면 USB-C 포트를 데이터 지원 USB-C 케이블로 연결합니다. 배터리 소모가 크거나 인식이 불안정하면 PD 충전 지원 USB-C 허브를 거쳐 연결하세요.</p>
+            </div>
+          </li>
+          <li class="guide-step">
+            <span class="guide-num">2</span>
+            <div>
+              <strong>전면 JFET 악기 입력(Ch 1)에 기타 연결</strong>
+              <p>일렉기타 55 케이블을 EVO 4 <strong>전면 우측 1/4" JFET 악기 단자</strong>에 꽂으세요. 본 앱은 자동으로 <strong>Left(Ch 1) 모노</strong>만 추출해 좌우(L+R) 양쪽 스테레오로 출력합니다.</p>
+            </div>
+          </li>
+          <li class="guide-step">
+            <span class="guide-num">3</span>
+            <div>
+              <strong>EVO 4 Monitor Mix를 DAW 쪽 끝까지 돌리기 (필수!)</strong>
+              <p>EVO 4의 <strong>모니터 믹스 버튼</strong>을 누른 뒤 메인 휠을 <strong>오른쪽(DAW) 끝까지</strong> 돌리세요. Input 쪽에 남아있으면 앰프 없는 생(Dry) 기타 소리가 섞여 들립니다.</p>
+            </div>
+          </li>
+          <li class="guide-step">
+            <span class="guide-num">4</span>
+            <div>
+              <strong>Smartgain 또는 수동 게인 세팅</strong>
+              <p>EVO 4의 <strong>녹색 Smartgain 버튼 → Ch 1 선택 → 다시 Smartgain</strong>을 누르고 강하게 피킹하면 적정 입력 레벨이 자동 설정됩니다. 상단 <strong>IN 미터</strong>가 노란색(-12~-6 dB)에 오고 빨간색 클리핑이 뜨지 않도록 맞추세요.</p>
+            </div>
+          </li>
+          <li class="guide-step">
+            <span class="guide-num">5</span>
+            <div>
+              <strong>Android Chrome 연결 &amp; 오프라인 PWA 설치</strong>
+              <p>상단 <strong>STANDBY</strong> 버튼을 누르고 Chrome 마이크 권한을 허용하면 48kHz 초저지연(echoCancellation/AGC 모두 OFF)으로 작동합니다. Chrome 우측 상단 메뉴(⋮) → <strong>홈 화면에 추가 / 앱 설치</strong>를 누르면 오프라인에서도 앱처럼 전체 화면 가로 모드로 쓸 수 있습니다.</p>
+            </div>
+          </li>
+        </ol>
+
+        <div class="guide-warn">
+          <strong>하울링 &amp; 청력 보호 안전장치:</strong> 연주 중 EVO 4 USB 케이블이 빠지면 갤럭시 탭 내장 마이크로 전환되며 발생하는 하울링을 막기 위해 <strong>자동으로 즉시 음소거(SAFETY MUTE)</strong>됩니다. 또한 출력단에 <strong>-0.3 dBFS 브릭월 리미터</strong>가 항상 작동하며, 처음 연결 시 EVO 4 헤드폰 볼륨은 낮게 시작해 주세요.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast feedback -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>
